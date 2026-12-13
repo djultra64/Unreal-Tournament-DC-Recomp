@@ -1,0 +1,79 @@
+--- a/boot_main.cpp
++++ b/boot_main.cpp
+@@ -62,6 +62,7 @@
+ #include "dream/render/framebuffer.h"
+ #include "dream/render/interpolate.h"
+ #include "dream/render/overlay.h"
++#include "controls.h"
+ #include "dream/render/vk/offscreen.h"
+ #include "dream/render/vk/present.h"
+ #include "dream/render/vk/renderer.h"
+@@ -561,7 +562,19 @@
+     // lose them). Returns false when the user has closed the window.
+     bool poll_input() {
+         input_polled = true;
+-        return window_open = window.poll();
++        window.set_pad_menu_button(false);
++        window_open = window.poll();
++        if (window_open)
++            utdc::controls::poll(window);
++        if (wait_release) {
++            using dream::render::vk::Control;
++            wait_release = window.held(Control::A) || window.held(Control::Back) ||
++                           window.held(Control::Start) || window.held(Control::Up) ||
++                           window.held(Control::Down) || window.held(Control::Left) ||
++                           window.held(Control::Right);
++        }
++        window.set_game_input_blocked(wait_release || utdc::settings_open());
++        return window_open;
+     }
+ 
+     // Vertical blank: show what the video hardware would be scanning out, and read the keyboard.
+@@ -2236,7 +2249,8 @@
+             for (const auto& [start, bit] : scripted)
+                 if (f >= start && f < start + 8)
+                     held |= bit;
+-            pad_ptr->state.buttons = static_cast<std::uint16_t>(0xFFFFu & ~held);
++            pad_ptr->state.buttons = utdc::controls::scripted_buttons(
++                static_cast<std::uint16_t>(0xFFFFu & ~held));
+         }
+         maple.vblank();
+     };
+@@ -2339,7 +2353,7 @@
+         if (rumble_percent != 100)
+             std::printf("rumble: %d%%\n", rumble_percent);
+         rumble_fn = [&live](unsigned port, float strength, unsigned ms) {
+-            live->window.rumble(port, strength, ms);
++            live->window.rumble(utdc::controls::rumble_port(port), strength, ms);
+         };
+         std::printf("Options: Video and Game, Controller, Keyboard and Mouse\n");
+         auto previous_render = std::move(pvr.on_render);
+@@ -2437,7 +2451,7 @@
+                 // open.
+                 if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
+                     live->read_controls(pad_ptr->state, 0);
+-                sync_ports(live->window.players());
++                sync_ports(utdc::controls::ports(live->window.players()));
+                 if (utdc::benchmark && sys.spg.frames() >= 1900) {
+                     const auto phase = (sys.spg.frames() - 1900) % 480;
+                     pad_ptr->state.rtrigger = phase % 90 < 60 ? 255 : 0;
+@@ -2447,6 +2461,7 @@
+                 for (unsigned port = 1; port < port_pads.size(); ++port)
+                     if (port_pads[port])
+                         live->read_controls(port_pads[port]->state, port);
++                utdc::controls::sample(live->window, port_pads, sys.spg.frames());
+                 live->pacing.pads_read();
+             };
+             if (unthrottled) {
+@@ -2876,7 +2891,10 @@
+             run_title();
+             guest_done = true;
+         });
+-        while (!guest_done.load()) live->window.pump_events(5);
++        while (!guest_done.load()) {
++            live->window.pump_events(5);
++            utdc::controls::update_mouse_capture();
++        }
+         guest.join();
+         live->window.set_threaded(false);
+     } else

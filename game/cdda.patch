@@ -1,0 +1,130 @@
+--- a/bios.cpp
++++ b/bios.cpp
+@@ -1,4 +1,5 @@
+ #include "dream/runtime/hle/bios.h"
++#include "cdda.h"
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -94,12 +95,15 @@
+ }
+ 
+ Bios::~Bios() {
+-    if (g_bios == this)
++    if (g_bios == this) {
++        utdc::cdda.stop();
+         g_bios = nullptr;
++    }
+ }
+ 
+ void Bios::install() {
+     g_bios = this;
++    utdc::cdda.stop();
+     static bool registered = false;
+     if (!registered) {
+         sh4::register_functions(kHooks, sizeof kHooks / sizeof kHooks[0]);
+@@ -325,6 +329,7 @@
+ void Bios::gd_exec(::dream::Memory& m) {
+     switch (gd_.command) {
+         case CMD_INIT:
++            utdc::cdda.stop();
+             gd_.callback = 0;
+             gd_.read_remaining = 0;
+             gd_.status = GDC_COMPLETE;
+@@ -392,26 +397,36 @@
+             gd_.status = GDC_COMPLETE;
+             break;
+         }
+-        case CMD_GETSCD: {  // subcode: params format, size, dest; report "no audio" cleanly
++        case CMD_GETSCD: {  // subcode: params format, size, dest
+             const std::uint32_t dest = gd_.params[2],
+                                 size = std::min<std::uint32_t>(gd_.params[1], 100);
+             for (std::uint32_t i = 0; i < size; ++i) m.write8(dest + i, 0);
+             if (size >= 2) {
+                 m.write8(dest, 0);  // format
+-                m.write8(dest + 1, DRV_PAUSE);
++                m.write8(dest + 1, utdc::cdda.playing() ? 0x11 : 0x12);
+             }
+             gd_.result[2] = size;
+             gd_.status = GDC_COMPLETE;
+             break;
+         }
+         case CMD_PLAY:
+-        case CMD_PLAY2:
++            // UT requests the same start and end track, with 15 for continuous repeat.
++            utdc::cdda.play(disc_, gd_.params[0], gd_.params[2]);
++            ++counts["gdrom.cdda"];
++            gd_.status = GDC_COMPLETE;
++            break;
+         case CMD_PAUSE:
+         case CMD_RELEASE:
++            utdc::cdda.pause(gd_.command == CMD_PAUSE);
++            ++counts["gdrom.cdda"];
++            gd_.status = GDC_COMPLETE;
++            break;
++        case CMD_PLAY2:
+         case CMD_SEEK:
+         case CMD_STOP:
+         case CMD_SCAN:
+-            ++counts["gdrom.cdda"];  // CD audio is not modelled (Crazy Taxi streams ADX from data)
++            utdc::cdda.stop();
++            ++counts["gdrom.cdda"];
+             gd_.status = GDC_COMPLETE;
+             break;
+         default:
+@@ -513,16 +528,14 @@
+             c.r[0] = 0;
+             break;
+         case FN_INIT_SYSTEM:
++            utdc::cdda.stop();
+             gd_ = Gd{};
+             c.r[0] = 0;
+             break;
+         case FN_GET_DRV_STAT:  // r4 -> {status, disc type}
+             if (sys_.sched.now() < c.cycles)
+                 sys_.sched.advance_to(c.cycles);
+-            // PAUSE whenever a disc is present: BUSY describes the drive mechanism, not a queued
+-            // syscall command, and PLAY is CD audio, which is not modelled (Flycast's HLE agrees;
+-            // Crazy Taxi behaves the same under either reading, measured 2026-09-12).
+-            m.write32(c.r[4], disc_ ? DRV_PAUSE : DRV_NODISC);
++            m.write32(c.r[4], !disc_ ? DRV_NODISC : utdc::cdda.playing() ? DRV_PLAY : DRV_PAUSE);
+             m.write32(c.r[4] + 4, disc_ ? static_cast<std::uint32_t>(disc_->type()) : 0);
+             c.r[0] = GDC_OK;
+             break;
+--- a/mixer.cpp
++++ b/mixer.cpp
+@@ -1,7 +1,8 @@
+ // AICA channels, DSP and final mix; see mixer.h. Follows Flycast's sgc_if.cpp / dsp_interp.cpp
+ // closely (GPL-2.0, ADR 1) so behaviour can be compared line by line; the differences are the
+-// fixed tables (mixer_tables.inc), no CDDA/MIDI/VMU-beep inputs, and members instead of globals.
++// fixed tables (mixer_tables.inc), no MIDI/VMU-beep inputs, and members instead of globals.
+ #include "dream/runtime/aica/mixer.h"
++#include "cdda.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -1061,7 +1062,7 @@
+         else if (IRA <= 0x2F)
+             INPUTS = st.MIXS[IRA - 0x20] << 4;  // MIXS is 20 bits
+         else if (IRA <= 0x31)
+-            INPUTS = static_cast<s32>(dsp->EXTS[IRA - 0x30]) << 8;  // EXTS is 16 bits
++            INPUTS = static_cast<s16>(dsp->EXTS[IRA - 0x30]) * 256;  // EXTS is 16 bits
+         else
+             INPUTS = 0;
+         if (f & kOpIwt)
+@@ -1152,8 +1153,13 @@
+             chans_[i].step_mix(mixl, mixr);
+     DspData* dsp = reinterpret_cast<DspData*>(regs_ + 0x3000);
+     const DspOutVol* out_vol = reinterpret_cast<const DspOutVol*>(regs_ + 0x2000);
+-    // CDDA (EXTS) is not modelled: silence on both inputs.
+-    dsp->EXTS[0] = dsp->EXTS[1] = 0;
++    // The game controls music volume and panning via AICA outputs 16/17.
++    s16 cd_l, cd_r;
++    utdc::cdda.sample(cd_l, cd_r);
++    dsp->EXTS[0] = static_cast<u16>(cd_l);
++    dsp->EXTS[1] = static_cast<u16>(cd_r);
++    volume_pan(cd_l, out_vol[16].EFSDL, out_vol[16].EFPAN, mixl, mixr);
++    volume_pan(cd_r, out_vol[17].EFSDL, out_vol[17].EFPAN, mixl, mixr);
+     dsp_step();
+     const SampleType dry_l = mixl, dry_r = mixr;
+     if (!dsp_.stopped)

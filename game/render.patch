@@ -1,0 +1,39 @@
+--- a/renderer.cpp
++++ b/renderer.cpp
+@@ -1,5 +1,6 @@
+ // See renderer.h.
+ #include "dream/render/vk/renderer.h"
++#include "scene.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -473,8 +474,10 @@
+     const std::size_t translucent_start = items.size();
+     add_list(ListType::Translucent, true, false);
+     // Back to front: the farthest surface has the smallest 1/w and must be drawn first.
+-    std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(translucent_start), items.end(),
+-                     [](const Item& a, const Item& b) { return a.depth < b.depth; });
++    const bool scene = utdc::scene_depth(frame);
++    if (!scene)
++        std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(translucent_start), items.end(),
++                         [](const Item& a, const Item& b) { return a.depth < b.depth; });
+ 
+     // User tile clip (dreamcomp, as Flycast's SetTileClip): mode 2 scissors to the rectangle,
+     // mode 3 discards inside it in the shader. Guest pixels to the target's.
+@@ -517,12 +520,11 @@
+         key.depth_mode = isp_depth_mode(p.isp) & 7u;
+         // As Flycast (pipeline.cpp): punch-through always GREATER_EQUAL with depth writes;
+         // translucent GREATER_EQUAL when the hardware sorts it.
+-        if (item.alpha_test || (item.blended && geometry.autosort))
++        if (item.alpha_test || (item.blended && geometry.autosort && !scene))
+             key.depth_mode = 6u;
+-        // A translucent surface tests depth but does not write it: writing would hide surfaces
+-        // behind it that still have to be blended in.
+-        key.depth_write =
+-            item.alpha_test ? 1u : (item.blended || isp_z_write_disable(p.isp)) ? 0u : 1u;
++        // UT interleaves z-writing solids with blended passes in the same list.
++        const bool write = (!item.blended || scene) && !isp_z_write_disable(p.isp);
++        key.depth_write = item.alpha_test || write ? 1u : 0u;
+         key.cull_mode = isp_cull_mode(p.isp) & 3u;
+         key.blend = item.blended ? 1u : 0u;
+         key.src_blend = tsp_src_instr(p.tsp) & 7u;

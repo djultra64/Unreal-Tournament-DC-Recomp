@@ -1,0 +1,5 @@
+#pragma once
+namespace utdc {
+inline constexpr char profile[] = R"CONFIG(@game_profile@)CONFIG";
+inline constexpr char imageSha1[] = "@game_sha1@";
+}  // namespace utdc

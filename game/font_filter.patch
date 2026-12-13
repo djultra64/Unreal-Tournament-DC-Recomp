@@ -1,0 +1,31 @@
+--- a/texture_cache.cpp
++++ b/texture_cache.cpp
+@@ -1,5 +1,6 @@
+ // See texture_cache.h.
+ #include "dream/render/vk/texture_cache.h"
++#include "font_filter.h"
+ 
+ #include "dream/render/png.h"
+ 
+@@ -329,6 +330,7 @@
+     // The size lives in the TSP word, the rest in the TCW; together they identify the texture, and
+     // the addressing the polygons need decides the sampler bound with it.
+     std::uint64_t key = (static_cast<std::uint64_t>(tcw) << 32) | (tsp & 0x3Fu) |
++                        utdc::type::cache_flag(tsp) |
+                         (tiled ? 0x40u : 0u) |
+                         // The sampler state (filter, clamp, flip, mip D-adjust: TSP bits 8-18)
+                         // is part of the descriptor set, so it is part of the key (dreamcomp):
+@@ -444,10 +446,12 @@
+         }
+     }
+     const auto t_upload = std::chrono::steady_clock::now();
++    const unsigned scale = !replacement && mips.empty() && ctx_->caps().max_texture_size >= 2048
++                               ? utdc::type::refine(pixels, tsp) : 1;
+     const bool uploaded =
+         replacement
+             ? upload(cmd, e, replacement->pixels, replacement->width, replacement->height)
+-            : upload(cmd, e, pixels, e.info.width, e.info.height, mips.empty() ? nullptr : &mips);
++            : upload(cmd, e, pixels, e.info.width * scale, e.info.height * scale, mips.empty() ? nullptr : &mips);
+     upload_ns += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                 std::chrono::steady_clock::now() - t_upload)
+                                                 .count());

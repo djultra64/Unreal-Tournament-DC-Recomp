@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.patch text eol=lf whitespace=-blank-at-eol
+*.sh text eol=lf
+packaging/linux/AppRun text eol=lf
+# Preserve upstream license text exactly.
+packaging/licenses/* -text -whitespace

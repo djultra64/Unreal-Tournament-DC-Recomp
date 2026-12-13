@@ -1,0 +1,142 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Unreal Tournament DC Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your NTSC-U Dreamcast disc (.chd or .gdi)",
+      "help": "Use the US release T15125N V1.000. Keep all GDI tracks alongside the descriptor. The game reads UTDC.BIN directly from your disc image.",
+      "formats": [{ "type": "file", "extensions": ["chd", "gdi"] }],
+      "dumps": [{ "name": "NTSC-U V1.000 (CHD)", "size": 521209023, "crc32": "b29bfccf" }]
+    }
+  ],
+  "start": {
+    "program": ["UnrealDC.exe", "AppRun"],
+    "args": ["--game", "{input:game}"]
+  },
+  "saves": ["{data}/user"],
+  "folders": {
+    "saves": [{ "path": "{data}/user" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "captures": [{ "path": "{data}/captures" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open saves and controls", "open": "saves" },
+    { "id": "logs", "label": "Open logs", "open": "logs" },
+    { "id": "captures", "label": "Open captures", "open": "captures" }
+  ],
+  "exit_codes": {
+    "2": "Check your disc image, settings, write permissions and Vulkan driver.",
+    "3": "Use Unreal Tournament for Dreamcast, NTSC-U version 1.000 (T15125N)."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.1" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.1" } }
+  },
+  "looks": { "graphics": "vulkan" },
+  "config": [
+    { "id": "main", "format": "toml", "file": [{ "path": "{data}/utdc.toml" }] }
+  ],
+  "settings": [
+    {
+      "id": "resolution", "group": "Video", "label": "Render resolution",
+      "help": "4:3 keeps the same height and reduces the width.",
+      "choices": [
+        { "label": "720p", "set": { "height": "720" } },
+        { "label": "1080p", "set": { "height": "1080" } },
+        { "label": "1440p", "set": { "height": "1440" } },
+        { "label": "2160p (4K)", "set": { "height": "2160" } }
+      ],
+      "defaults": { "height": "1080" }
+    },
+    {
+      "id": "aspect", "group": "Video", "label": "Aspect ratio",
+      "help": "16:9 widens the horizontal field of view for one or two players.",
+      "choices": [
+        { "label": "16:9 widescreen", "set": { "wide": "true" } },
+        { "label": "4:3 original", "set": { "wide": "false" } }
+      ],
+      "defaults": { "wide": "true" }
+    },
+    {
+      "id": "frame_rate", "group": "Video", "label": "Frame rate",
+      "help": "Original uses Dreamcast timing. Unlocked adapts to rendering and display speed during matches.",
+      "choices": [
+        { "label": "Original", "set": { "fps": "\"original\"" } },
+        { "label": "60 FPS", "set": { "fps": "\"60\"" } },
+        { "label": "Unlocked", "set": { "fps": "\"unlocked\"" } }
+      ],
+      "defaults": { "fps": "\"60\"" }
+    },
+    {
+      "id": "fullscreen", "group": "Video", "label": "Display mode",
+      "choices": [
+        { "label": "Fullscreen", "set": { "fullscreen": "true" } },
+        { "label": "Windowed", "set": { "fullscreen": "false" } }
+      ],
+      "defaults": { "fullscreen": "true" }
+    },
+    {
+      "id": "vsync", "group": "Video", "label": "VSync",
+      "help": "Sync to the display to prevent tearing at any frame rate.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ],
+      "defaults": { "vsync": "true" }
+    },
+    {
+      "id": "dual_stick", "group": "Controller", "label": "Controls",
+      "help": "Move with the left stick and aim with the right stick.",
+      "choices": [
+        { "label": "Dual stick", "set": { "dual_stick": "true" } },
+        { "label": "Dreamcast", "set": { "dual_stick": "false" } }
+      ],
+      "defaults": { "dual_stick": "true" }
+    },
+    {
+      "id": "invert_y", "group": "Controller", "label": "Y axis",
+      "when": { "dual_stick": "true" },
+      "choices": [
+        { "label": "Normal", "set": { "invert_y": "false" } },
+        { "label": "Inverted", "set": { "invert_y": "true" } }
+      ],
+      "defaults": { "invert_y": "false" }
+    },
+    {
+      "id": "bots", "group": "Game", "label": "Practice bots",
+      "help": "Initial bot count in Practice. Local players and bots share eight slots.",
+      "choices": [
+        { "label": "Game default", "set": { "bots": "-1" } },
+        { "label": "0", "set": { "bots": "0" } },
+        { "label": "1", "set": { "bots": "1" } },
+        { "label": "2", "set": { "bots": "2" } },
+        { "label": "3", "set": { "bots": "3" } },
+        { "label": "4", "set": { "bots": "4" } },
+        { "label": "5", "set": { "bots": "5" } },
+        { "label": "6", "set": { "bots": "6" } },
+        { "label": "7", "set": { "bots": "7" } }
+      ],
+      "defaults": { "bots": "-1" }
+    },
+    {
+      "id": "unlock", "group": "Game", "label": "Unlock all",
+      "help": "Open all Practice maps and tournament ladders for testing. Matches still save normally.",
+      "choices": [
+        { "label": "Off", "set": { "unlock": "false" } },
+        { "label": "On", "set": { "unlock": "true" } }
+      ],
+      "defaults": { "unlock": "false" }
+    },
+    {
+      "id": "quick", "group": "Game", "label": "Startup",
+      "choices": [
+        { "label": "Main menu", "set": { "quick": "false" } },
+        { "label": "Babylon with bots", "set": { "quick": "true" } }
+      ],
+      "defaults": { "quick": "false" }
+    }
+  ]
+}

@@ -1,0 +1,875 @@
+--- a/boot_main.cpp
++++ b/boot_main.cpp
+@@ -43,6 +43,9 @@
+ #include "dream/runtime/sh4/dmac.h"
+ #include "dream/runtime/sh4/ops.h"
+ #include "dream/runtime/system.h"
++#include "utdc.h"
++#include "settings.h"
++#include "profile.h"
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -58,7 +61,6 @@
+ #include "dream/render/display_list.h"
+ #include "dream/render/framebuffer.h"
+ #include "dream/render/interpolate.h"
+-#include "dream/render/input_menu.h"
+ #include "dream/render/overlay.h"
+ #include "dream/render/vk/offscreen.h"
+ #include "dream/render/vk/present.h"
+@@ -306,7 +308,7 @@
+ };
+ 
+ struct Live {
+-    Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(memory), pvr_(pvr) {}
++    Live(dream::mem::DcMemory& memory, dream::pvr::Core& pvr) : memory_(memory), pvr_(pvr) {}
+     Pacing pacing;
+ 
+     // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+@@ -315,6 +317,11 @@
+     // The render target's size for a scale and shape (dreamcomp: also used when the shape
+     // changes at run time).
+     void target_size(float render_aspect, std::uint32_t& w, std::uint32_t& h) const {
++        if (utdc::renderHeight) {
++            h = utdc::renderHeight;
++            w = render_aspect > 0 ? static_cast<unsigned>(static_cast<float>(h) * render_aspect + 0.5f) : h * 4 / 3;
++            return;
++        }
+         const float wide = render_aspect > 0.0f ? render_aspect / (4.0f / 3.0f) : 1.0f;
+         w = static_cast<std::uint32_t>(static_cast<float>(kGuestWidth * scale_) * wide + 0.5f);
+         h = kGuestHeight * scale_;
+@@ -324,11 +331,11 @@
+     // window). On the guest thread at a vblank: the device is idled, the old frame is not shown
+     // again, and the next render fills the new target.
+     // A new scale (dreamcomp: Resolution applied in game) takes the same path.
+-    void retarget() {
++    void retarget(bool force = false) {
+         const bool new_aspect =
+             want_render_aspect > 0.0f && std::fabs(want_render_aspect - render_aspect_) >= 0.005f;
+         const bool new_scale = want_scale != 0 && want_scale != scale_;
+-        if (!new_aspect && !new_scale)
++        if (!new_aspect && !new_scale && !force)
+             return;
+         if (new_aspect)
+             render_aspect_ = want_render_aspect;
+@@ -365,10 +372,8 @@
+         // --render-aspect (dreamcomp): an anamorphic widescreen title still addresses a 640x480
+         // screen, but its view is squeezed horizontally; drawing it into a target that is wider
+         // by the same factor keeps the horizontal resolution of a native wide render.
+-        const float wide = render_aspect > 0.0f ? render_aspect / (4.0f / 3.0f) : 1.0f;
+-        const std::uint32_t w =
+-            static_cast<std::uint32_t>(static_cast<float>(kGuestWidth * scale) * wide + 0.5f);
+-        const std::uint32_t h = kGuestHeight * scale;
++        std::uint32_t w, h;
++        target_size(render_aspect, w, h);
+         const std::uint32_t win_w = static_cast<std::uint32_t>(720.0f * (render_aspect > 0.0f ? render_aspect : 4.0f / 3.0f));
+         if (!window.create(title.c_str(), win_w, 720, validation)) {
+             error = window.error();
+@@ -409,7 +414,7 @@
+         // dreamcomp: pipelines from earlier runs, created now rather than mid-game.
+         // DREAM_NO_PIPELINE_CACHE=1 starts cold, for measuring.
+         if (!std::getenv("DREAM_NO_PIPELINE_CACHE")) {
+-            const std::string bindings = dream::render::vk::default_bindings_path();
++            const std::string bindings = utdc::data_file("cache/pipeline_cache.bin");
+             const auto slash = bindings.find_last_of("/\\");
+             if (slash != std::string::npos) {
+                 const auto t0 = std::chrono::steady_clock::now();
+@@ -561,7 +566,7 @@
+ 
+     // Vertical blank: show what the video hardware would be scanning out, and read the keyboard.
+     // Returns false when the user has closed the window.
+-    bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
++    bool present(std::uint64_t frame, std::uint64_t guest_cycles, double frame_s = 0) {
+         guest_frame = frame;
+         if (!input_polled)
+             poll_input();
+@@ -571,6 +576,17 @@
+         retarget();
+         update_counter(guest_cycles);
+         pump_menu();
++        if (!utdc::currentSettings.vsync)
++            display.hz = 0;
++        else if (frame <= 1 || frame % 60 == 0 || display.hz == 0) {
++            const double hz = window.refresh_rate();
++            if (display.hz != hz)
++                std::printf("Present: display %.3f Hz\n", hz);
++            display.hz = hz;
++        }
++        // Preserve the last complete picture across a render-target change.
++        if (await_render || !display.due(frame_s))
++            return true;
+ 
+         dream::render::FramebufferInfo fb;
+         const bool described = dream::render::describe_framebuffer(pvr_.reg_block(), fb);
+@@ -597,10 +613,8 @@
+         // The in-between frame goes first, before the real frame's swapchain image is acquired
+         // (acquiring twice would wait on a fence the first acquire just reset).
+         const bool overlay_up = overlay_open();
+-        // An open overlay owns the keyboard and pads; the game keeps running with them released.
+-        window.set_game_input_blocked(overlay_up);
+         if (interpolate && interp_ready && from_renderer && !offscreen.readback && !show_fps &&
+-            !menu.is_open() && !overlay_up) {
++            !overlay_up) {
+             interp_ready = false;
+             std::uint32_t iimage = 0;
+             VkCommandBuffer icmd = VK_NULL_HANDLE;
+@@ -662,7 +676,7 @@
+         }
+         const bool cpu_overlay = overlay_up && !overlay_px;
+         const bool direct =
+-            from_renderer && !offscreen.readback && !show_fps && !menu.is_open() && !cpu_overlay;
++            from_renderer && !offscreen.readback && !show_fps && !cpu_overlay;
+         const std::uint32_t* source =
+             direct ? nullptr : (from_renderer ? offscreen.pixels() : pixels.data());
+         // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
+@@ -684,17 +698,11 @@
+                 if (e->overlay_open())
+                     e->draw_overlay(px, shown.width, shown.height, window.extent().width,
+                                     window.extent().height);
+-            if (menu.is_open())
+-                menu.draw(px, shown.width, shown.width, shown.height, window.devices());
+             presenter.upload(cmd, px, shown.width, shown.height);
+-        } else if (show_fps || menu.is_open())
++        } else if (show_fps)
+             presenter.upload(cmd, source, shown.width, shown.height,
+                              [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+-                                 if (show_fps)
+-                                     draw_counter(px, w, h);
+-                                 // Last, so the screen sits over the counter rather than under it.
+-                                 if (menu.is_open())
+-                                     menu.draw(px, w, w, h, window.devices());
++                                 draw_counter(px, w, h);
+                              });
+         else
+             presenter.upload(cmd, source, shown.width, shown.height);
+@@ -735,6 +743,7 @@
+             window.recreate_swapchain();
+         last_present = std::chrono::steady_clock::now();
+         ++presented;
++        utdc::measure(presented, rendered, from_renderer);
+         if (window.pressed(dream::render::vk::Control::ToggleFps)) {
+             show_fps = !show_fps;
+             fps_mark = {};  // start the next average fresh rather than from whenever it last ran
+@@ -788,104 +797,64 @@
+         pad.rtrigger = dream::maple::trigger_byte(pad_value(PadControl::RightTrigger));
+     }
+ 
+-    // --- the binding screen --------------------------------------------------------------------
+-
+-    // Its keys are the launcher's fixed ones, never the player's: rebinding the game's buttons can
+-    // never take away the way back out. Called once per poll, running or paused.
++    // Game input stays neutral until the Options confirm/cancel is released.
++    bool wait_release = false;
++    bool settings_changed = false;
++    utdc::Settings proposed;
++
++    void apply_settings(dream::System& sys) {
++        const auto& s = proposed;
++        const auto& previous = utdc::currentSettings;
++        if (s.fps != previous.fps) {
++            utdc::fast = s.fps != "original";
++            utdc::unlocked = s.fps == "unlocked";
++            utdc::activeFrames = utdc::fraction = 0;
++            utdc::scanCycles = 0;
++            utdc::cpuDivider = 1;
++            pvr_.render_base_cycles = utdc::fast ? 20000 : 200000;
++            pvr_.render_cycles_per_word = utdc::fast ? 0 : 4;
++        }
++        // VSync governs presentation only. Changing the game clock never
++        // switches a synchronized swapchain back to immediate presentation.
++        if (s.vsync != previous.vsync) {
++            using PM = dream::render::vk::Window::PresentMode;
++            window.set_present_mode(s.vsync ? PM::Fifo : PM::Immediate);
++            if (!window.recreate_swapchain()) {
++                std::fprintf(stderr, "VSync: %s. Restoring previous mode.\n", window.error().c_str());
++                proposed.vsync = previous.vsync;
++                window.set_present_mode(s.vsync ? PM::Fifo : PM::Immediate);
++                if (!window.recreate_swapchain())
++                    throw std::runtime_error(window.error());
++            }
++        }
++        if (s.fps != previous.fps || s.vsync != previous.vsync) {
++            sync.enabled = s.vsync && s.fps == "60";
++            sync.target = {};
++        }
++        if (s.fullscreen != window.fullscreen())
++            window.set_fullscreen(s.fullscreen);
++        if (s.height != previous.height || s.wide != previous.wide) {
++            utdc::renderHeight = static_cast<unsigned>(s.height);
++            utdc::set_wide(s.wide);
++            want_render_aspect = s.wide ? 16.0f / 9.0f : 4.0f / 3.0f;
++            retarget(true);
++        }
++        utdc::controls::apply_settings(sys, s.dual, s.invert);
++        utdc::currentSettings = s;
++        utdc::save_settings(s);
++        settings_changed = false;
++        std::printf("UTDC: settings applied at frame %llu, %dp %s fps=%s vsync=%d\n",
++                    static_cast<unsigned long long>(guest_frame), s.height,
++                    s.wide ? "16:9" : "4:3", s.fps.c_str(), s.vsync);
++    }
++
++    // Options is part of the original menu loop. Only retarget Vulkan
++    // after the current frame is presented, without stopping the guest.
+     void pump_menu() {
+-        using dream::render::vk::Control;
+-        // Escape does two things a keystroke apart: leave the screen, then end the run. The key has
+-        // to be let go before it means the second one. Without this, closing the screen with escape
+-        // re-arms quit under a finger that is still down, and one key repeat ends the run -- which
+-        // from the outside is indistinguishable from a crash.
+-        if (rearm_escape && !window.held(Control::Back)) {
+-            rearm_escape = false;
+-            window.set_escape_quits(overlays.empty());  // an overlay owns escape (dreamcomp)
+-        }
+-        // dreamcomp: an overlay host has its own controls screen and gives F1 to the HUD editor.
+-        // The key is polled here, not taken from the event the overlay consumed, so it has to be
+-        // refused here as well.
+-        if (window.pressed(Control::Menu) && overlays.empty()) {
+-            if (menu.is_open())
+-                close_menu();
+-            else
+-                open_menu();
+-            return;
+-        }
+-        if (!menu.is_open())
+-            return;
+-        // A finished capture takes the frame to itself. The escape that cancelled one is also a
+-        // Back press, and closing the screen on it would make cancelling and leaving the same
+-        // keystroke.
+-        dream::render::Binding captured;
+-        bool cancelled = false;
+-        if (window.take_capture(captured, cancelled)) {
+-            menu.apply_capture(captured, cancelled);
+-            apply_bindings();
+-            return;
+-        }
+-        if (window.pressed(Control::Back)) {
+-            menu.back();  // one leaves a capture, a second leaves the screen
+-            if (!menu.is_open())
+-                close_menu();
+-            return;
+-        }
+-        if (window.pressed(Control::Up))
+-            menu.move(-1);
+-        if (window.pressed(Control::Down))
+-            menu.move(1);
+-        // The device row counts what is actually plugged in, so the selector wraps over the
+-        // keyboard and however many pads are connected right now.
+-        const unsigned devices = static_cast<unsigned>(window.devices().size());
+-        if (window.pressed(Control::Left))
+-            menu.adjust(-1, devices);
+-        if (window.pressed(Control::Right))
+-            menu.adjust(1, devices);
+-        if (window.pressed(Control::Start) || window.pressed(Control::A)) {
+-            if (menu.activate() == dream::render::InputMenu::Action::Close) {
+-                close_menu();
+-                return;
+-            }
+-            // Activating a binding row asks for an input; the window collects it for us.
+-            if (menu.awaiting())
+-                window.begin_capture();
+-        }
+-        apply_bindings();
+-    }
+-
+-    void open_menu() {
+-        menu.open(window.bindings());
+-        bindings_dirty = false;
+-        rearm_escape = false;
+-        // While the screen is up, escape backs out of it rather than ending the run.
+-        window.set_escape_quits(false);
+-    }
+-
+-    void close_menu() {
+-        menu.close();
+-        window.cancel_capture();
+-        rearm_escape = true;  // not until escape is released; see pump_menu()
+-        if (!bindings_dirty)
+-            return;
+-        bindings_dirty = false;
+-        if (bindings_path.empty()) {
+-            std::printf("bindings changed for this run only: no file to save them in\n");
+-            return;
+-        }
+-        if (save_bindings())
+-            std::printf("bindings saved to %s\n", bindings_path.c_str());
+-        else
+-            std::fprintf(stderr, "cannot write the bindings to %s\n", bindings_path.c_str());
+-    }
+-
+-    // Applied live, so a rebound control works the moment it is bound rather than after a restart.
+-    // The file waits until the screen closes: a dead zone nudged five times is one save, not five.
+-    void apply_bindings() {
+-        if (!menu.dirty())
+-            return;
+-        menu.mark_saved();
+-        bindings_dirty = true;
+-        window.set_bindings(menu.bindings());
++        const auto action = utdc::poll_settings(proposed);
++        if (action == utdc::SettingsAction::None) return;
++        settings_changed = action == utdc::SettingsAction::Apply;
++        wait_release = true;
+     }
+ 
+     // A missing file is the ordinary first run, not a fault: the defaults are the layout the
+@@ -905,14 +874,6 @@
+         window.set_bindings(b);
+     }
+ 
+-    bool save_bindings() const {
+-        std::ofstream out(bindings_path, std::ios::binary);
+-        if (!out)
+-            return false;
+-        const std::string text = menu.bindings().to_text();
+-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+-        return static_cast<bool>(out);
+-    }
+ 
+     // Averaged over a window rather than taken frame to frame: an instantaneous figure on a
+     // 60 Hz display flickers between two integers and is unreadable, which is the usual reason an
+@@ -952,13 +913,17 @@
+ 
+     void screenshot() {
+         char name[64];
+-        std::snprintf(name, sizeof name, "screenshot-%03u.ppm", screenshots++);
+-        screenshot_to(name);
++        std::string path;
++        do {
++            std::snprintf(name, sizeof name, "screenshot-%03u.ppm", screenshots++);
++            path = utdc::data_file(std::string("captures/") + name);
++        } while (std::filesystem::exists(path));
++        screenshot_to(path);
+         // DREAM_SHOT_INTERP=1 (dreamcomp): also the interpolated frame drawn before this one.
+         if (interpolate && interp_rendered && std::getenv("DREAM_SHOT_INTERP")) {
+             if (const std::uint32_t* src = interp_off.pixels()) {
+                 std::snprintf(name, sizeof name, "screenshot-%03u-interp.ppm", screenshots - 1);
+-                if (FILE* f = std::fopen(name, "wb")) {
++                if (FILE* f = std::fopen(utdc::data_file(std::string("captures/") + name).c_str(), "wb")) {
+                     std::fprintf(f, "P6\n%u %u\n255\n", interp_off.width(), interp_off.height());
+                     const std::size_t n =
+                         static_cast<std::size_t>(interp_off.width()) * interp_off.height();
+@@ -1001,13 +966,17 @@
+             return;
+         std::fprintf(f, "P6\n%u %u\n255\n", shown.width, shown.height);
+         const std::uint32_t* src = from_renderer ? offscreen.pixels() : pixels.data();
+-        const std::size_t n = static_cast<std::size_t>(shown.width) * shown.height;
+-        for (std::size_t i = 0; i < n; ++i) {
+-            const std::uint32_t p = src[i];
+-            const unsigned char rgb[3] = {static_cast<unsigned char>(p),
+-                                          static_cast<unsigned char>(p >> 8),
+-                                          static_cast<unsigned char>(p >> 16)};
+-            std::fwrite(rgb, 1, 3, f);
++        if (src) {
++            std::vector<unsigned char> row(3 * shown.width);
++            for (unsigned y = 0; y < shown.height; ++y) {
++                for (unsigned x = 0; x < shown.width; ++x) {
++                    const auto pixel = *src++;
++                    row[3 * x] = static_cast<unsigned char>(pixel);
++                    row[3 * x + 1] = static_cast<unsigned char>(pixel >> 8);
++                    row[3 * x + 2] = static_cast<unsigned char>(pixel >> 16);
++                }
++                std::fwrite(row.data(), 1, row.size(), f);
++            }
+         }
+         std::fclose(f);
+     }
+@@ -1018,8 +987,14 @@
+     // rendered again offline with dream_render_view; a report without one is a description of a
+     // picture nobody else can see.
+     void capture() {
+-        char stem[64];
+-        std::snprintf(stem, sizeof stem, "capture-%03u", captures++);
++        char base[64];
++        std::string path;
++        do {
++            std::snprintf(base, sizeof base, "capture-%03u", captures++);
++            path = utdc::data_file(std::string("captures/") + base);
++        } while (std::filesystem::exists(path + ".ppm") || std::filesystem::exists(path + ".txt") ||
++                 std::filesystem::exists(path + ".vram") || std::filesystem::exists(path + ".ta"));
++        const auto* stem = path.c_str();
+         screenshot_to(std::string(stem) + ".ppm");
+         if (!last_stream.empty()) {
+             if (FILE* f = std::fopen((std::string(stem) + ".ta").c_str(), "wb")) {
+@@ -1080,6 +1055,7 @@
+     unsigned scale_ = 1;
+     float render_aspect_ = 0.0f, want_render_aspect = 0.0f;
+     unsigned want_scale = 0;  // dreamcomp: a scale asked for at run time, 0: none
++    utdc::Presentation display;
+     bool await_render = false;
+     bool interpolate_only_above_60 = false;
+     dream::render::vk::Offscreen interp_off;
+@@ -1112,12 +1088,6 @@
+     bool show_fps = false;
+     bool input_polled = false, window_open = true;  // poll_input() (dreamcomp)
+     DisplaySync sync;                                // --sync-display (dreamcomp)
+-    // The binding screen (F1, or a pad's select button). The guest is stopped while it is up, so
+-    // nobody rebinds a control mid-corner.
+-    dream::render::InputMenu menu;
+-    // Extensions drawing an in-game overlay (host_ext.h, dreamcomp). While one is open the guest
+-    // is paused exactly as for the binding screen, and frames take the host-copy path so the
+-    // overlay can be composited.
+     std::vector<dream::host::Extension*> overlays;
+     std::vector<std::uint32_t> overlay_frame;  // the frame an overlay is composited into
+     bool overlay_open() const {
+@@ -1126,12 +1096,7 @@
+                 return true;
+         return false;
+     }
+-    // Where a change is written back. Empty means this run only: --bindings was pointed nowhere
+-    // usable, or SDL could not name a settings directory on this host.
+-    std::string bindings_path;
+-    bool bindings_dirty = false;  // changed since the screen was opened
+-    // Escape closes the screen and also quits: quit stays disarmed until the key comes back up.
+-    bool rearm_escape = false;
++    std::string bindings_path;  // legacy controller profiles
+     // --screenshot-at N / --capture-at N: the same thing F12 and F11 do, at the Nth presented
+     // frame, for a run with nobody at the keyboard. These were environment variables, which is
+     // fine for a one-off and wrong for something the documentation tells people to use.
+@@ -1147,7 +1112,7 @@
+ 
+ private:
+     dream::mem::DcMemory& memory_;
+-    const dream::pvr::Core& pvr_;
++    dream::pvr::Core& pvr_;
+     std::vector<std::uint32_t> targets_;  // every buffer the renderer has drawn into
+ };
+ #endif  // DREAM_WITH_RENDERER
+@@ -1536,14 +1501,8 @@
+ void usage(const char* argv0, std::FILE* out) {
+     std::fprintf(
+         out,
+-        "usage: %s --config GAME.toml [options]\n"
+-        "\n"
+-        "Runs a recompiled title. Without --window it runs headless and prints a report, which is\n"
+-        "usually the faster way to find out what happened.\n"
+-        "\n"
+-        "Required:\n"
+-        "  --config FILE          the game's TOML (games/<id>/<id>.toml)\n"
+-        "\n"
++        "usage: %s --game FILE [--settings] [--quick] [options]\n"
++        "Use --config FILE for the original developer CLI, headless unless --window.\n\n"
+         "Playing:\n"
+         "  --window               open a window and play; implies sound\n"
+         "  --scale N              draw at N times the guest's 640x480 (1 to 8, default 1)\n"
+@@ -1559,9 +1518,7 @@
+         "  --present-mode M       vsync (default), mailbox or immediate. The default paces the\n"
+         "                         whole run to the panel, so --unthrottled with a window measures\n"
+         "                         the refresh rate rather than the emulator.\n"
+-        "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
+-        "                         by every title. F1 (or a pad's select button) opens the screen\n"
+-        "                         that edits them, and writes them back here.\n"
++        "  --bindings FILE        read a legacy controller profile\n"
+         "  --disc FILE            the disc image (.gdi, .cue or .chd) instead of the config's\n"
+         "                         [disc] image. Without an extracted [binary] path the boot\n"
+         "                         file is read off this disc and checked against\n"
+@@ -1583,10 +1540,9 @@
+         "  --unthrottled          run as fast as the host can rather than at the guest's clock\n"
+         "  --no-audio / --audio   force sound off, or on for a headless run\n"
+         "\n"
+-        "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
+-        "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
+-        "a screenshot, escape quits.\n"
+-        "\n"
++        "Menus: arrows / WASD, Enter selects, Esc goes back. In a match, Esc pauses.\n"
++        "Change keys, mouse and gamepad in Options. F10 toggles FPS, F11 captures a frame,\n"
++        "F12 takes a screenshot. Choose Quit Game from the main menu to exit.\n\n"
+         "How long to run:\n"
+         "  --max-frames N         stop after N guest frames. Without it, and without\n"
+         "                         --max-seconds or --stop-on-ta, the run continues until you quit\n"
+@@ -1675,6 +1631,14 @@
+     static std::vector<char*> ext_argv;
+     if (!dream::host::extensions().empty()) {
+         ext_args.assign(argv, argv + argc);
++        try {
++            const int result = utdc::configure(ext_args);
++            if (result >= 0)
++                return result;
++        } catch (const std::exception& error) {
++            std::fprintf(stderr, "UTDC: %s\n", error.what());
++            return 2;
++        }
+         for (auto* e : dream::host::extensions()) e->adjust_args(ext_args);
+         for (auto& a : ext_args) ext_argv.push_back(a.data());
+         ext_argv.push_back(nullptr);
+@@ -1714,8 +1678,6 @@
+             present_path = dream::render::vk::Window::PresentPath::Dxgi;
+     }
+ #endif
+-    // --bindings FILE: where the controller layout is read from and written back to. Unset means
+-    // the host's per-user settings directory, so one layout follows the player across every title.
+     std::string bindings_file;
+     bool bindings_file_set = false;
+     std::string flash_dump;           // --dump-flash FILE: write the flash out at the stop, so a
+@@ -1956,10 +1918,6 @@
+             return 2;
+         }
+     }
+-    if (config.empty()) {
+-        std::fprintf(stderr, "--config is required\n");
+-        return 2;
+-    }
+     if (scale < 1 || scale > 8) {
+         std::fprintf(stderr, "--scale must be 1 to 8\n");
+         return 2;
+@@ -1979,7 +1937,10 @@
+ #endif
+     dream::translator::GameConfig cfg;
+     std::string err;
+-    if (!dream::translator::load_game_config(config, cfg, err)) {
++    const bool loaded = config.empty()
++        ? dream::translator::parse_game_config(utdc::profile, {}, cfg, err)
++        : dream::translator::load_game_config(config, cfg, err);
++    if (!loaded) {
+         std::fprintf(stderr, "%s\n", err.c_str());
+         return 2;
+     }
+@@ -1994,30 +1955,29 @@
+         }
+     }
+     std::vector<char> bytes;
+-    if (std::ifstream in{cfg.binary_path, std::ios::binary}) {
++    // NTSC-U uses a Ginsu loader. Translate and run the application it selects,
++    // directly from the player's disc even when an old local extraction exists.
++    if (disc) {
++        std::vector<std::uint8_t> boot;
++        if (!dream::gdrom::read_root_file(*disc, "UTDC.BIN", boot)) {
++            std::fprintf(stderr, "UTDC.BIN missing. Select your NTSC-U Unreal Tournament disc.\n");
++            return 3;
++        }
++        bytes.assign(boot.begin(), boot.end());
++    } else if (std::ifstream in{cfg.binary_path, std::ios::binary}; !config.empty() && in) {
+         bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+-    } else if (disc) {
+-        // dreamcomp: no extracted copy beside the config, so take the boot file off the disc and
+-        // refuse anything but the exact build this executable was translated from.
+-        std::vector<std::uint8_t> boot;
+-        std::string boot_name;
+-        if (!dream::gdrom::read_root_file(*disc, "", boot, &boot_name)) {
+-            std::fprintf(stderr, "disc: no boot file in the image's filesystem\n");
+-            return 2;
+-        }
+-        const std::string sha = dream::sha1_hex(boot.data(), boot.size());
+-        if (!cfg.sha1_1st_read.empty() && sha != cfg.sha1_1st_read) {
+-            std::fprintf(stderr,
+-                         "disc: %s has SHA-1 %s, but this build was made from %s.\n"
+-                         "This is a different release or revision of the game; it cannot run "
+-                         "here.\n",
+-                         boot_name.c_str(), sha.c_str(), cfg.sha1_1st_read.c_str());
+-            return 3;
+-        }
+-        bytes.assign(boot.begin(), boot.end());
+     } else {
+-        std::fprintf(stderr, "cannot read %s\n", cfg.binary_path.string().c_str());
++        std::fprintf(stderr, "Select your NTSC-U disc with --game.\n");
+         return 2;
++    }
++    if (dream::sha1_hex(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())
++            != utdc::imageSha1) {
++        std::fprintf(stderr, "Incompatible UTDC.BIN. Expected NTSC-U V1.000 (T15125N).\n");
++        return 3;
++    }
++    if (utdc::verifyOnly) {
++        std::printf("UTDC.BIN NTSC-U V1.000 T15125N OK (%zu bytes)\n", bytes.size());
++        return 0;
+     }
+     // dreamcomp: file-replacement mods. Applied after the boot file was read and verified, so
+     // the executable always comes from the disc this build was translated from.
+@@ -2064,6 +2024,10 @@
+     // PowerVR core: register block and TA FIFO (headless: lists are parsed and counted, nothing
+     // drawn).
+     dream::pvr::Core pvr(sys.sched, sys.holly, sys.spg, sys.memory);
++    if (utdc::fast) {
++        pvr.render_base_cycles = 20000;
++        pvr.render_cycles_per_word = 0;
++    }
+     sys.memory.map_mmio(dream::pvr::Core::kRegBase, dream::pvr::Core::kRegEnd, &pvr);
+     sys.memory.map_mmio(dream::pvr::Core::kFifoBase, dream::pvr::Core::kFifoEnd, &pvr);
+     // The hook fires before the chunk is parsed, so `ta.chunks` is still zero when the stop
+@@ -2362,11 +2326,9 @@
+         }
+         // After the window, because resolving a binding's name to a code needs SDL initialised.
+         live->bindings_path =
+-            bindings_file_set ? bindings_file : dream::render::vk::default_bindings_path();
++            bindings_file_set ? bindings_file : utdc::data_file("user/bindings.txt");
+         live->load_bindings();
+         live->window.rumble_scale = static_cast<float>(rumble_percent) / 100.0f;
+-        // dreamcomp: an extension's in-game overlay takes Escape and the pad's Back button, sees
+-        // events first, and may ask the launcher to quit or open the binding screen.
+         for (auto* e : dream::host::extensions())
+             if (e->wants_overlay())
+                 live->overlays.push_back(e);
+@@ -2375,8 +2337,6 @@
+             live->window.set_pad_menu_button(false);
+             Live* lp = live.get();
+             live->window.event_filter = [lp](const void* ev) {
+-                if (lp->menu.is_open())
+-                    return false;  // the binding screen keeps its own keys
+                 for (auto* e : lp->overlays)
+                     if (e->on_event(ev))
+                         return true;
+@@ -2384,10 +2344,7 @@
+             };
+             auto& hc = dream::host::host_controls();
+             hc.quit = [lp] { lp->window.request_close(); };
+-            hc.open_bindings = [lp] {
+-                if (!lp->menu.is_open())
+-                    lp->open_menu();
+-            };
++            hc.open_bindings = {};
+             hc.set_rumble = [lp](float v) { lp->window.rumble_scale = std::clamp(v, 0.0f, 1.0f); };
+             hc.set_fullscreen = [lp](bool on) { lp->window.set_fullscreen(on); };
+             hc.fullscreen = [lp] { return lp->window.fullscreen(); };
+@@ -2409,11 +2366,7 @@
+         rumble_fn = [&live](unsigned port, float strength, unsigned ms) {
+             live->window.rumble(port, strength, ms);
+         };
+-        if (live->overlays.empty())
+-            std::printf("F1 (or a pad's select button) opens the controller bindings\n");
+-        else
+-            std::printf("Escape or a pad's select button opens the menu (an overlay may take F1: "
+-                        "dreamcomp's HUD editor)\n");
++        std::printf("Options: Video and Game, Controller, Keyboard and Mouse\n");
+         auto previous_render = std::move(pvr.on_render);
+         pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
+             if (previous_render)
+@@ -2460,24 +2413,21 @@
+                 else
+                     precise_sleep_until(aim);
+             }
++            const auto present_start = std::chrono::steady_clock::now();
+             live->pacing.presenting();
+-            if (!live->present(sys.spg.frames(), sys.ctx.cycles))
++            if (!live->present(sys.spg.frames(), sys.ctx.cycles, frame_s))
+                 throw StopRun{"the window was closed"};
+-            // The binding screen stops the guest rather than drawing over a running one: nobody
+-            // rebinds a control mid-corner, and a control being captured cannot also be played.
+-            // The window keeps presenting, so the screen still draws and still answers the player.
+-            if (live->menu.is_open()) {
+-                while (live->menu.is_open()) {
+-                    if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+-                        throw StopRun{"the window was closed"};
+-                    // Enough to keep the screen responsive without spinning a core on a still
+-                    // picture; the guest clock is not advancing, so there is nothing to keep up
+-                    // with.
+-                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+-                }
+-                due = {};  // start the clock again from now
+-                sync.target = {};
++            if (utdc::unlocked && live->pacing.input_read.time_since_epoch().count()) {
++                // A FIFO wait is display pacing, not additional emulation work.
++                auto work = vblank_at - live->pacing.input_read;
++                if (live->display.hz < 1)
++                    work += std::chrono::steady_clock::now() - present_start;
++                utdc::update_video_period(sys.spg.line_cycles(), sys.spg.lines(),
++                    std::chrono::duration<double>(work).count(), live->display.hz);
+             }
++            // The old swapchain image has been presented. Resize only between frames.
++            if (live->settings_changed)
++                live->apply_settings(sys);
+             // An extension's pause (dreamcomp: the HUD editor holds a HUD on screen while it is
+             // edited). The last display list is drawn again each pass, so changes an extension
+             // makes in on_frame() show on the still picture.
+@@ -2515,6 +2465,12 @@
+                 if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
+                     live->read_controls(pad_ptr->state, 0);
+                 sync_ports(live->window.players());
++                if (utdc::benchmark && sys.spg.frames() >= 1900) {
++                    const auto phase = (sys.spg.frames() - 1900) % 480;
++                    pad_ptr->state.rtrigger = phase % 90 < 60 ? 255 : 0;
++                    pad_ptr->state.joy_y = phase < 150 ? 48 : 128;
++                    pad_ptr->state.joy_x = phase > 160 && phase < 210 ? 190 : 128;
++                }
+                 for (unsigned port = 1; port < port_pads.size(); ++port)
+                     if (port_pads[port])
+                         live->read_controls(port_pads[port]->state, port);
+@@ -2552,7 +2508,7 @@
+                             auto snap = [&](std::chrono::steady_clock::time_point t) {
+                                 const double k = std::round(static_cast<double>((t - vb).count()) /
+                                                             static_cast<double>(per.count()));
+-                                return vb + per * static_cast<long long>(k);
++                                return vb + per * static_cast<std::chrono::steady_clock::rep>(k);
+                             };
+                             const auto budget = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                 sync.budget(period));
+@@ -2592,7 +2548,12 @@
+                     due = now;
+                 else
+                     due += step;
+-                if (due > now) {
++                if (utdc::fast) {
++                    // Pace the next presentation, after the next scene has been
++                    // built. Otherwise differences in CPU cost alternate short
++                    // and long intervals even at a steady average of 60 fps.
++                    sync.target = due + step + sync.margin;
++                } else if (due > now) {
+                     pacing_sleep_until(due);
+                     live->pacing.slept(due);
+                 }
+@@ -3287,7 +3248,7 @@
+                      reinterpret_cast<void*>(r->ExceptionInformation[1]));
+     std::fprintf(stderr, "\n");
+     // The dump: where the bindings live, which every port has and the player can find.
+-    std::string dir = dream::render::vk::default_bindings_path();
++    std::string dir = utdc::data_file("logs/crash.dmp");
+     const auto slash = dir.find_last_of("/\\");
+     dir = slash == std::string::npos ? std::string() : dir.substr(0, slash + 1);
+     char name[64];
+--- a/system.cpp
++++ b/system.cpp
+@@ -1,4 +1,5 @@
+ #include "dream/runtime/system.h"
++#include "utdc.h"
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -47,6 +48,7 @@
+         if (advancing_for_device || sched.now() >= ctx.cycles)
+             return;
+         advancing_for_device = true;
++        utdc::sync_cpu(ctx.cycles, sched.now());
+         sched.advance_to(ctx.cycles);
+         advancing_for_device = false;
+     };
+@@ -120,6 +122,7 @@
+ }
+ 
+ void System::on_poll(sh4::Ctx& c, ::dream::Memory& m) {
++    utdc::sync_cpu(c.cycles, sched.now());
+     if (c.cycles > sched.now())
+         sched.advance_to(c.cycles);  // devices raise their interrupts here
+     deliver_pending(c, m);
+@@ -180,11 +183,17 @@
+     if (untranslated_sites.size() < 32)
+         untranslated_sites.emplace_back(pc, c.pc);
+ #ifdef DREAM_DEV_INTERPRETER
+-    // No return address to stop at: interpret until the run ends or the next non-local return
+-    // (which propagates to sh4::run_guest).
++    // UT NTSC-U: the pause menu's BRAF at 8c187b52 enters an untranslated
++    // tail of 8c1874c0. Its native caller is still on the host stack. The
++    // epilogue restores PR from the stack frame (r14 + 200), not live PR.
++    // Stop at that return or each paused frame enters the main loop again.
++    // Real non-local resumes still run to the next dispatch as usual.
++    constexpr auto pause_return = 0x8c07b73au;
++    const bool pause_tail = pc == 0x8c188ba0u && c.r[14] == c.r[15] &&
++                            m.read32(c.r[14] + 200) == pause_return;
+     c.pc = pc;
+     devinterp::Stats st;
+-    devinterp::run(c, m, 0xFFFFFFFFu, {}, &st);
++    devinterp::run(c, m, pause_tail ? pause_return : 0xFFFFFFFFu, {}, &st);
+     interpreter_runs += st.runs;
+     interpreted_instructions += st.instructions;
+     interpreter_native_calls += st.native_calls;
+--- a/spg.cpp
++++ b/spg.cpp
+@@ -1,4 +1,5 @@
+ #include "dream/runtime/pvr/spg.h"
++#include "utdc.h"
+ 
+ namespace dream::pvr {
+ 
+@@ -34,7 +35,7 @@
+         line_cycles_ /= 2;
+     if (line_cycles_ == 0)
+         line_cycles_ = 1;
+-    sched_.request(event_, line_cycles_);
++    sched_.request(event_, utdc::scanCycles ? utdc::scanCycles : line_cycles_);
+ }
+ 
+ void Spg::on_line() {
+@@ -69,7 +70,7 @@
+         fieldnum_ = (spg_control & 0x10u) ? !fieldnum_ : false;
+         ++frames_;
+     }
+-    sched_.request(event_, line_cycles_);
++    sched_.request(event_, utdc::scanCycles ? utdc::scanCycles : line_cycles_);
+ }
+ 
+ std::uint32_t Spg::read(std::uint32_t addr, unsigned) {
+--- a/window.cpp
++++ b/window.cpp
+@@ -79,7 +79,7 @@
+         error_ = std::string("SDL_Init: ") + SDL_GetError();
+         return false;
+     }
+-    window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
++    window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+     queue_ = std::make_shared<EventQueue>();
+     if (!window_) {
+         error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
+@@ -208,6 +208,8 @@
+             error_ = why;
+             return false;
+         }
++        std::printf("Present: DXGI %s\n", wanted_present_ == PresentMode::Immediate
++                    ? "tearing requested" : "synchronized");
+         images_ = dxgi_->images();
+         count = static_cast<std::uint32_t>(images_.size());
+         if (std::getenv("DREAM_SWAPCHAIN_TRACE"))
+@@ -277,6 +279,8 @@
+         return false;
+     }
+ 
++    std::printf("Present: Vulkan %s\n", sci.presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "Immediate"
++                : sci.presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "Mailbox" : "FIFO");
+     vkGetSwapchainImagesKHR(ctx_.device(), swapchain_, &count, nullptr);
+     images_.resize(count);
+     vkGetSwapchainImagesKHR(ctx_.device(), swapchain_, &count, images_.data());
+--- a/core.cpp
++++ b/core.cpp
+@@ -1,4 +1,5 @@
+ #include "dream/runtime/pvr/core.h"
++#include "split.h"
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -52,6 +53,9 @@
+     state_ = kNs;
+     current_list = 7;
+     pending_v64_ = false;
++    // Only queue a completed scene. The small sky pass is continued
++    // separately and must not be mistaken for a player view.
++    utdc::splitQueue.before_reset(stream, lists[kTranslucent].vertices > 6 && lists[kTranslucent].ends);
+     lists = {};
+     stream.clear();
+ }
+@@ -195,9 +199,17 @@
+ 
+ void Core::start_render() {
+     ++renders;
+-    if (on_render)
+-        on_render(ta.stream);
+-    const std::uint64_t cycles = render_base_cycles + render_cycles_per_word * ta.stream.size();
++    const bool other = reg(kParamBase) != reg(kTaIspBase);
++    const bool complete = ta.lists[kTranslucent].ends != 0;
++    auto* stream = utdc::splitQueue.select(ta.stream, other, complete);
++    const auto count = stream ? stream->size() : ta.stream.size();
++    if (stream) {
++        if (on_render)
++            on_render(*stream);
++        utdc::splitQueue.consumed(*stream);
++    }
++    // STARTRENDER must always complete, even when retaining the last picture.
++    const std::uint64_t cycles = render_base_cycles + render_cycles_per_word * count;
+     sched_.request(render_event_, cycles);
+ }
+ 
+@@ -361,9 +373,17 @@
+                 regs_[kTaItpCurrent >> 2] = regs_[kTaIspBase >> 2];
+             }
+             return;
+-        case kTaListCont:
++        case kTaListCont: {
++            // UT sends the sky before TA_LIST_CONT and the room after it.
++            // Restart the TA parser for the next pass without discarding
++            // the geometry that has already reached the parameter buffer.
++            std::vector<std::uint32_t> submitted;
++            submitted.swap(ta.stream);
+             ta.reset();
++            submitted.swap(ta.stream);
++            utdc::splitQueue.begin_scene();
+             return;
++        }
+         case kSoftReset:
+             regs_[off >> 2] = value;
+             if (value & 1u)
