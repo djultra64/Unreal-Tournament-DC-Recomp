@@ -1,8 +1,6 @@
 # Unreal Tournament DC Recomp
 
-https://github.com/user-attachments/assets/2f49d96b-6f71-4ebf-bd90-d0e9d8a445e9
-
-[Download the 1080p60 trailer](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/download/v0.5.0/Unreal-Tournament-DC-Recomp-v0.5.0-Trailer.mp4) · 30 seconds
+![Unreal Tournament DC Recomp gameplay](docs/screenshot.png)
 
 **v0.5.0 Beta** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
 
