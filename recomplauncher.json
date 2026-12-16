@@ -16,6 +16,10 @@
     "program": ["UnrealDC.exe", "AppRun"],
     "args": ["--game", "{input:game}"]
   },
+  "prepare": {
+    "program": ["UnrealDC.exe", "AppRun"],
+    "args": ["--verify", "--game={input:game}"]
+  },
   "saves": ["{data}/user"],
   "folders": {
     "saves": [{ "path": "{data}/user" }],

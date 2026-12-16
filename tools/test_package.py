@@ -31,6 +31,10 @@ def test(install, disc, schema, window):
                    if (install / name).is_file())
     require(program.name == ("UnrealDC.exe" if os.name == "nt" else "AppRun"), "wrong OS")
     require(manifest["start"]["args"] == ["--game", "{input:game}"], "wrong start arguments")
+    prepare = manifest["prepare"]
+    prepare_program = next((install / name for name in prepare["program"]
+                            if (install / name).is_file()), None)
+    require(prepare_program == program, "setup must use the packaged game executable")
     require(manifest["saves"] == ["{data}/user"], "VMU missing from backup")
     require(manifest["config"][0]["file"] == [{"path": "{data}/utdc.toml"}], "settings location")
     for key in ("saves", "logs", "captures"):
@@ -74,16 +78,21 @@ def test(install, disc, schema, window):
             env["PATH"] = os.environ["SystemRoot"] + r"\System32"
         else:
             env["XDG_DATA_HOME"] = str(cwd / "xdg")
-        def start(*args, image=disc, ok=True):
-            p = subprocess.run([str(program), "--game", str(image), *args], cwd=cwd,
-                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+
+        def run(executable, args, *, image=disc, ok=True):
+            resolved_args = [arg.replace("{input:game}", str(image)) for arg in args]
+            p = subprocess.run([str(executable), *resolved_args], cwd=cwd, env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                timeout=90, text=True, encoding="utf-8", errors="replace")
             require((p.returncode == 0) if ok else p.returncode in (2, 3),
                     f"exit {p.returncode} {args}\n{p.stdout[-1600:]}")
             return p.stdout
 
-        require("T15125N OK" in start("--verify"), "failed to read UTDC.BIN")
-        start("--verify", image=cwd / "missing.chd", ok=False)
+        def start(*args, ok=True):
+            return run(program, [*manifest["start"]["args"], *args], ok=ok)
+
+        require("T15125N OK" in run(prepare_program, prepare["args"]), "setup failed to read UTDC.BIN")
+        run(prepare_program, prepare["args"], image=cwd / "missing.chd", ok=False)
         start("--verify", "--frame-rate", "30", ok=False)
         start("--verify", "--resolution", "8192", ok=False)
         for invalid in ("8", "-1", "1x"):

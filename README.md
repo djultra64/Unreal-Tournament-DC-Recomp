@@ -1,14 +1,14 @@
 # Unreal Tournament DC Recomp
 
-![Unreal Tournament DC Recomp gameplay](docs/screenshot.png)
+![Unreal Tournament DC Recomp gameplay](https://raw.githubusercontent.com/djultra64/Unreal-Tournament-DC-Recomp/05e584169e2efe65de52282f5a6ee23ee4ed045f/docs/screenshot.png)
 
-**v0.5.0 Beta** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
+**v0.5.1 Beta** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
 
 Play the Dreamcast edition of Unreal Tournament on PC with a wider field of view, modern controls and local split-screen. The port uses [dreamcomp](https://github.com/danielgomesvieira2000/dreamcomp) to recompile the Dreamcast executable and Vulkan to draw each frame. Change settings from the game's own **Options** menu.
 
 <a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-[Get the beta](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.5.0) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#beta-coverage-and-known-limits) · [Build](#build-from-source)
+[Get the beta](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.5.1) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#beta-coverage-and-known-limits) · [Build](#build-from-source)
 
 > **Bring your own disc.** You need a dump of the US Dreamcast release **T15125N, NTSC-U, V1.000**. Use a CHD or a GDI with all of its track files. Keep it accessible while playing. The port verifies the executable on the disc and streams the maps, textures and music from it.
 
@@ -22,13 +22,13 @@ Use a 64-bit PC with a Vulkan 1.1 graphics driver. Pick **one** package for your
 | Linux with glibc 2.38 or later | `Linux-x64.tar.gz` | Extract the archive and run `./AppRun` from its directory. |
 | Linux with glibc 2.38 or later | `Linux-x64.AppImage` | Grant execute permission and run the AppImage. If mounting fails, use the tar archive. |
 
-The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.5.0-`. The GitHub source archives are for building the port.
+The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.5.1-`. The GitHub source archives are for building the port.
 
 **Standalone.** Open the game, select your disc image and leave the drive mounted. You can also pass the path with `--game`. To update, close the game, back up your data and extract the new build into a fresh folder.
 
-**RecompLauncher.** Use the extracted Windows ZIP or Linux tar archive. In [RecompLauncher](https://recomplauncher.com/), enable **Settings → Developers → Developer tools** and select **Add a build**. Choose the folder containing `recomplauncher.json` and the executable. Select your disc as the game input and press **Play**. This local installation works independently of catalog availability. Big Picture starts the game directly.
+**RecompLauncher.** Use the extracted Windows ZIP or Linux tar archive. In [RecompLauncher](https://recomplauncher.com/), enable **Settings → Developers → Developer tools** and select **Add a build**. Choose the folder containing `recomplauncher.json` and the executable. Select your disc as the game input and press **Play** after the check passes. This local installation works independently of catalog availability. Big Picture starts the game directly.
 
-The [manifest](recomplauncher.json) passes the disc path to the executable at launch. There is no separate preparation pass. The launcher recognizes one verified CHD by size and CRC32. A recompressed CHD or a GDI may lack a verification badge even when the executable on the disc matches.
+During setup, the [manifest](recomplauncher.json) runs the game in verification mode to check `UTDC.BIN` against NTSC-U V1.000 (T15125N). Keep the disc image available for Play, along with all tracks if you use GDI. The launcher recognizes one verified CHD by size and CRC32. A recompressed CHD or a GDI may lack a verification badge even when it passes the setup check.
 
 ## First match
 
