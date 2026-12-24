@@ -59,6 +59,8 @@ struct Properties {
     std::uint32_t menu_mask = 0;
     Address aim_flags = 0;
     std::uint32_t disable_aim_mask = 0;
+    Address level_flags = 0, center_view = 0;
+    std::uint32_t level_mask = 0;
 
     bool ready() const {
         return std::all_of(offset.begin(), offset.end(), [](Address n) { return n != 0; });
@@ -86,6 +88,11 @@ struct Properties {
                     aim_flags = off;
                     disable_aim_mask = m.read32(field + 0x5c);
                 }
+                if (name == "bSnapToLevel") {
+                    level_flags = off;
+                    level_mask = m.read32(field + 0x5c);
+                }
+                if (name == "bSnapLevel") center_view = off;  // byte, not a bit
                 if (trace) {
                     if (name == "Location") location = off;
                     if (name == "ViewRotation") rotation = off;
@@ -149,6 +156,8 @@ struct Player {
     Shortcut shortcut;
     MenuNavigation navigation;
     PadInput pad;
+    CenterView center;
+    bool center_held = false;
     bool menu = false, wait_neutral = false;
     Properties properties;
     Address pawn = 0;
@@ -251,6 +260,7 @@ public:
         pc = {};
         for (auto& p : players) {
             p.sticks = {};
+            p.center_held = false;
             p.navigation = {};
             p.wait_neutral = true;
         }
@@ -421,8 +431,27 @@ public:
             if (setting <= 1 && updated != flags)
                 m.write32(pawn + p.aim_flags, updated);
         }
+        // While walking, PlayerWalking.PlayerMove replaces ViewRotation.Pitch
+        // with the slope ahead (FindStairRotation, 8c0ec100) or 0 on the flat,
+        // as long as bLousyController, bAlwaysLevel and bSnapToLevel are set.
+        // The console cleared bLousyController if a mouse was plugged in (input
+        // poll, 8c07ad80), so only pads were levelled. The port feeds the mouse
+        // through a pad and that flag also drives aim help, bot damage and
+        // rockets. Drop bSnapToLevel instead, the bit behind the per-player
+        // Slope Look switch of the Controller page (SL[port], 8c079664). New
+        // pawns start with it set, hence every update. Pads keep that switch.
+        if (!port && keyboard() && p.level_flags && p.level_mask) {
+            const auto flags = m.read32(pawn + p.level_flags);
+            const auto updated = activeBindings.slope_look ? flags | p.level_mask : flags & ~p.level_mask;
+            if (updated != flags)
+                m.write32(pawn + p.level_flags, updated);
+        }
         if (!enabled && !(keyboard() && !port))
             return;
+        // USER.INI defines CenterView as "Button bSnapLevel", which the console
+        // bound to End. No pad preset uses it, so the byte is ours to write.
+        if (p.center_view)
+            m.write8(pawn + p.center_view, player.center.step(player.center_held, seconds));
         if (test && !port && frame >= 1900) {
             ++updates;
             elapsed += seconds;
@@ -757,6 +786,7 @@ void play_pad(Pad& pad, Player& player, bool keyboard, int deadzone) {
     if (held(Action::Crouch)) mask |= kX;
     if (held(Action::Scores)) mask |= kB;
     if (held(Action::Pause) && !player.shortcut.both) mask |= kStart;
+    player.center_held = held(Action::Center);
     pad.buttons = static_cast<std::uint16_t>(~mask);
 }
 } // namespace
@@ -784,6 +814,7 @@ void sample(const dream::render::vk::Window& window,
         pad = {};
         auto& player = controls.players[port];
         player.sticks = {};
+        player.center_held = false;
         if (blocked || (controls.test && port != 0)) continue;
         // A second attached pad must not leak presses into a solo keyboard
         // match. Other local players keep their own viewport and gamepad.

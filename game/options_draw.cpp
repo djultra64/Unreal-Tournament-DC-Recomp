@@ -159,6 +159,7 @@ std::pair<Text,std::string> option(const Editor& e,int i) {
     if (i==e.actions()) return {pad?"Stick Sensitivity":"Mouse Sensitivity",
         std::to_string(pad?e.bindings.stick_sensitivity:e.bindings.mouse_sensitivity)+"%"};
     if (i==e.rows()-1) return {"Reset Defaults",""};
+    if (!pad && i==e.actions()+2) return {"Slope Look",e.bindings.slope_look?"On":"Off"};
     if (!pad) return {"Invert Mouse",e.bindings.mouse_y < 0?"On":"Off"};
     if (i==e.actions()+3) return {"Dead Zone", std::to_string(e.bindings.deadzone)+"%"};
     if (i==e.actions()+4) return {"Layout",e.settings.dual?"Dual Stick":"Classic"};
@@ -185,6 +186,7 @@ Text hint(const Editor& e) {
         return "Select Dual Stick below to use these bindings";
     if (e.row<e.actions()) return "Select an action to change its binding";
     if (e.row==e.rows()-1) return "Restore the default controls";
+    if (e.page==Page::Keys && e.row==e.actions()+2) return "Match the view to the ground as you move";
     return "Use Left and Right to adjust";
 }
 

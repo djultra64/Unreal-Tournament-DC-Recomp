@@ -30,7 +30,7 @@ Action weapon(int slot) { return static_cast<Action>(static_cast<int>(Action::We
 void weapons() {
     using enum Device;
     Bindings b;
-    check(action_count(Keyboard) == 23 && action_count(Gamepad) == 9, "weapon rows are keyboard only");
+    check(action_count(Keyboard) == 24 && action_count(Gamepad) == 10, "weapon rows are keyboard only");
     const char* keys[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
     for (int slot = 1; slot <= 10; ++slot)
         check(binding_label(b, Keyboard, weapon(slot)) == keys[slot - 1] &&
@@ -90,19 +90,59 @@ void migration() {
     check(read_profile(future, saved) && saved.keys == Bindings{}.keys, "unknown later rows");
     std::istringstream duplicate(std::string(old_profile) + "weapons 30 31 32 33 34 35 36 37 38 30\n");
     std::istringstream shared(std::string(old_profile) + "weapons 26 31 32 33 34 35 36 37 38 39\n");
+    std::istringstream flag(std::string(old_profile) + "slope 2\n");
     std::istringstream cut(std::string(old_profile) + "weapons 30 31\n");
     check(!read_profile(duplicate, saved) && !read_profile(shared, saved) && !read_profile(cut, saved) &&
+          !read_profile(flag, saved) &&
           saved.keys == Bindings{}.keys, "damaged weapon rows accepted");
+}
+
+void view() {
+    using enum Device;
+    Bindings b;
+    check(binding_label(b, Keyboard, Action::Center) == "END" && !b.slope_look, "console Center View key");
+    std::istringstream old(old_profile);
+    b.slope_look = true;
+    check(read_profile(old, b) && binding_label(b, Keyboard, Action::Center) == "END" &&
+          binding_label(b, Gamepad, Action::Center) == "R3" && !b.slope_look &&
+          binding_label(b, Keyboard, Action::Forward) == "W", "v0.5 profile gains the view rows");
+
+    // End already crouches and R3 already locks a target.
+    std::istringstream taken("2 0 100 100 1 20\n513 515 545 546 44 77 8 43 41 26 22 4 7 \n"
+                             "101 100 9 10 0 1 8 3 6 \nweapons 30 31 32 33 34 35 36 37 38 39\n");
+    check(read_profile(taken, b) && binding_label(b, Keyboard, Action::Center) == "-" &&
+          binding_label(b, Keyboard, Action::Crouch) == "END" &&
+          binding_label(b, Gamepad, Action::Center) == "-" &&
+          binding_label(b, Gamepad, Action::Lock) == "R3", "Center View took an assigned input");
+    b.slope_look = true;
+    std::stringstream profile;
+    write_profile(profile, b);
+    Bindings saved;
+    check(read_profile(profile, saved) && saved.keys == b.keys && saved.pad == b.pad && saved.slope_look,
+          "view roundtrip");
+
+    b = {};
+    SDL_Event e{};
+    e.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    e.gbutton.button = SDL_GAMEPAD_BUTTON_NORTH;
+    check(bind_event(b, Gamepad, Action::Center, &e) &&
+          binding_label(b, Gamepad, Action::Scores) == "R3", "Center View swaps on a pad");
+    b.slope_look = true;
+    reset_bindings(b, Gamepad);
+    check(b.slope_look && b.pad == Bindings{}.pad, "pad reset changed the mouse");
+    reset_bindings(b, Keyboard);
+    check(!b.slope_look, "keyboard reset");
 }
 } // namespace
 
 int main() {
     using enum Device;
+    view();
     weapons();
     migration();
     Bindings b;
     check(!b.right_move && b.mouse_sensitivity == 100 && b.stick_sensitivity == 100, "defaults");
-    const char* labels[]{"RT", "LT", "LB", "RB", "A", "B", "X", "Y", "START"};
+    const char* labels[]{"RT", "LT", "LB", "RB", "A", "B", "X", "Y", "START", "R3"};
     for (int i = 0; i < action_count(Gamepad); ++i)
         check(binding_label(b, Gamepad, static_cast<Action>(i)) == labels[i], "gamepad layout");
     SDL_Event e{};

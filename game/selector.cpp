@@ -76,6 +76,8 @@ class Options final : public dream::host::Extension {
             if (e.row == e.actions()+4 && !controls::match_locked()) s.dual = !s.dual;
         } else if (e.page == Page::Keys && e.row == e.actions()+1) {
             b.mouse_y = -b.mouse_y;
+        } else if (e.page == Page::Keys && e.row == e.actions()+2) {
+            b.slope_look = !b.slope_look;
         }
     }
 

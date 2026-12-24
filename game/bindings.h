@@ -9,8 +9,8 @@ namespace utdc::controls {
 
 enum class Device { Keyboard, Gamepad };
 enum class Action { Primary, Secondary, Previous, Next, Jump, Crouch, Lock, Scores,
-                    Pause, Forward, Backward, Left, Right,
-                    // Keyboard rows only. Pads use the prefix up to Pause.
+                    Pause, Center, Forward, Backward, Left, Right,
+                    // Keyboard rows only. Pads use the prefix up to Center.
                     Weapon1, Weapon10 = Weapon1 + 9, Count };
 
 constexpr int action_count(Device device) {
@@ -29,6 +29,7 @@ struct Bindings {
     std::array<int, action_count(Device::Gamepad)> pad{};
     bool right_move = false;
     int mouse_y = 1; // 1 normal, -1 inverted
+    bool slope_look = false; // keyboard and mouse only, pads use the game's own switch
     int deadzone = 20; // radial percentage
     int mouse_sensitivity = 100;  // percent, 10..300
     int stick_sensitivity = 100;  // percent, 10..300

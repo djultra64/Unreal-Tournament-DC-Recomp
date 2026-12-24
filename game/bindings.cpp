@@ -13,7 +13,7 @@ constexpr int mouse(int button) { return mouse_code(button); }
 constexpr int wheel_up = wheel_up_code, wheel_down = wheel_down_code;
 constexpr int lt = trigger_left, rt = trigger_right;
 constexpr std::array labels{"Primary Fire", "Alt Fire", "Prev Weapon", "Next Weapon",
-                            "Jump", "Crouch", "Target Lock", "Scores", "Pause",
+                            "Jump", "Crouch", "Target Lock", "Scores", "Pause", "Center View",
                             "Move Forward", "Move Back", "Strafe Left", "Strafe Right",
                             // Same groups and names as the console's keyboard page.
                             "Hammer/Translocator", "Enforcer", "Bio Rifle", "Shock Rifle",
@@ -41,12 +41,12 @@ std::string uppercase(std::string s) {
 Bindings::Bindings()
     : keys{mouse(SDL_BUTTON_LEFT), mouse(SDL_BUTTON_RIGHT), wheel_up, wheel_down,
            SDL_SCANCODE_SPACE, SDL_SCANCODE_C, SDL_SCANCODE_E, SDL_SCANCODE_TAB,
-           SDL_SCANCODE_ESCAPE, SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
+           SDL_SCANCODE_ESCAPE, SDL_SCANCODE_END, SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
            SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5,
            SDL_SCANCODE_6, SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9, SDL_SCANCODE_0},
       pad{rt, lt, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
           SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST,
-          SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_START} {}
+          SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_RIGHT_STICK} {}
 
 Bindings activeBindings;
 
@@ -154,6 +154,7 @@ void reset_bindings(Bindings& bindings, Device device) {
         bindings.keys = defaults.keys;
         bindings.mouse_y = defaults.mouse_y;
         bindings.mouse_sensitivity = defaults.mouse_sensitivity;
+        bindings.slope_look = defaults.slope_look;
     }
 }
 
@@ -186,14 +187,21 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
         }
         return true;
     };
-    if (!read(Device::Keyboard, candidate.keys, Action::Primary, Action::Weapon1) ||
-        !read(Device::Gamepad, candidate.pad, Action::Primary, Action::Forward))
+    if (!read(Device::Keyboard, candidate.keys, Action::Primary, Action::Center) ||
+        !read(Device::Keyboard, candidate.keys, Action::Forward, Action::Weapon1) ||
+        !read(Device::Gamepad, candidate.pad, Action::Primary, Action::Center))
         return false;
-    bool weapons = false;
+    bool weapons = false, center = false;
     for (std::string line; stream >> line;) {
         if (line == "weapons") {
             weapons = read(Device::Keyboard, candidate.keys, Action::Weapon1, Action::Count);
             if (!weapons) return false;
+        } else if (line == "center") {
+            center = read(Device::Keyboard, candidate.keys, Action::Center, Action::Forward) &&
+                     read(Device::Gamepad, candidate.pad, Action::Center, Action::Forward);
+            if (!center) return false;
+        } else if (line == "slope") {
+            if (!(stream >> candidate.slope_look)) return false;
         } else std::getline(stream, line);
     }
     // A default for a new row never takes a key the player already assigned.
@@ -202,6 +210,10 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
             if (!used(codes, initial[i])) codes[i] = initial[i];
     };
     if (!weapons) add(candidate.keys, defaults.keys, Action::Weapon1, Action::Count);
+    if (!center) {
+        add(candidate.keys, defaults.keys, Action::Center, Action::Forward);
+        add(candidate.pad, defaults.pad, Action::Center, Action::Forward);
+    }
     bindings = candidate;
     return true;
 }
@@ -211,11 +223,15 @@ void write_profile(std::ostream& stream, const Bindings& b) {
         for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i) stream << codes[i] << ' ';
     };
     stream << "2 " << b.right_move << ' ' << b.mouse_sensitivity << ' ' << b.stick_sensitivity << ' ' << b.mouse_y << ' ' << b.deadzone << '\n';
-    write(b.keys, Action::Primary, Action::Weapon1);
+    write(b.keys, Action::Primary, Action::Center);
+    write(b.keys, Action::Forward, Action::Weapon1);
     stream << '\n';
-    write(b.pad, Action::Primary, Action::Forward);
+    write(b.pad, Action::Primary, Action::Center);
     stream << "\nweapons ";
     write(b.keys, Action::Weapon1, Action::Count);
-    stream << '\n';
+    stream << "\ncenter ";
+    write(b.keys, Action::Center, Action::Forward);
+    write(b.pad, Action::Center, Action::Forward);
+    stream << "\nslope " << b.slope_look << '\n';
 }
 } // namespace utdc::controls

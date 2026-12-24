@@ -138,14 +138,16 @@ int main() {
     click(252,393);
     check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[6]==SDL_SCANCODE_G &&
           activeBindings.keys[0]==SDL_SCANCODE_P, "wheel and hover keep scrolled rows in place");
-    // 13 actions, ten weapon groups and three settings.
+    // 14 actions, ten weapon groups and four settings.
     enter();
     key(SDLK_PAGEDOWN);
     key(SDLK_PAGEDOWN);
     key(SDLK_RETURN);
-    key(SDLK_5,SDL_SCANCODE_5);
+    key(SDLK_6,SDL_SCANCODE_6);
     key(SDLK_PAGEDOWN);
     key(SDLK_PAGEDOWN);
+    key(SDLK_UP);
+    key(SDLK_RIGHT);
     key(SDLK_UP);
     key(SDLK_RIGHT);
     key(SDLK_PAGEUP);
@@ -157,8 +159,8 @@ int main() {
     key(SDLK_UP);
     key(SDLK_UP);
     key(SDLK_RETURN);
-    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[18]==SDL_SCANCODE_5 &&
-          activeBindings.keys[17]==SDL_SCANCODE_6 && activeBindings.mouse_y==-1 &&
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[18]==SDL_SCANCODE_6 &&
+          activeBindings.keys[19]==SDL_SCANCODE_5 && activeBindings.mouse_y==-1 && activeBindings.slope_look &&
           activeBindings.keys[0]==SDL_SCANCODE_J, "reach every keyboard row by page");
     m.write32(page+44,controller);
     m.write32(row+32,presetId);
@@ -180,7 +182,7 @@ int main() {
     send(button);
     button.gbutton.button=SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
     send(button);
-    for (int i=0;i<12;++i) key(SDLK_DOWN);
+    for (int i=0;i<13;++i) key(SDLK_DOWN);
     key(SDLK_RIGHT);
     click(252,393);
     check(poll_settings(draft)==SettingsAction::Apply && activeBindings.pad[0]==SDL_GAMEPAD_BUTTON_WEST &&
