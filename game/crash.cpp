@@ -1,5 +1,6 @@
-// A fatal fault leaves its reason in the session log. Everything it needs is
-// prepared here: the handler may have no heap to use and hardly any stack.
+// The session log. A line every few seconds shows where the game was if it
+// freezes, and a fatal fault leaves its reason. Everything the handler needs is
+// prepared here: it may have no heap to use and hardly any stack.
 #include "utdc.h"
 #include "dream/runtime/memory.h"
 #include "dream/runtime/sh4/ctx.h"
@@ -103,6 +104,23 @@ void watch_crashes(const char* path, const dream::sh4::Ctx& c, dream::Memory& m)
     action.sa_flags = SA_SIGINFO | SA_ONSTACK | static_cast<int>(SA_RESETHAND);
     for (int code : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(code, &action, nullptr);
 #endif
+}
+
+void log_progress(std::uint64_t frame, std::uint64_t cycles, std::uint64_t renders) {
+    static std::uint64_t last = 0;
+    const auto now = cycles / (5 * 200'000'000ull);  // seconds of the 200 MHz device clock
+    if (!log || now == last) return;
+    last = now;
+    // Loops that nest on the host stack are what used to crash the port. This
+    // runs inside the guest's calls, so it shows them long before they end it.
+    const auto here = reinterpret_cast<std::uintptr_t>(&now);
+    const auto depth = here < stackTop ? stackTop - here : 0;
+    std::fprintf(log, "running: frame %llu, %llu renders, %s, stack %llu KB, pc 0x%08x pr 0x%08x sp 0x%08x, map ",
+                 static_cast<unsigned long long>(frame), static_cast<unsigned long long>(renders),
+                 unlocked ? "unlocked" : fast ? "60 fps" : "original", static_cast<unsigned long long>(depth >> 10),
+                 guest->pc, guest->pr, guest->r[15]);
+    print_map();
+    std::fflush(log);
 }
 
 void log_crash(const char* reason) {

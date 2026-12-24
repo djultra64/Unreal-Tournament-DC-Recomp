@@ -28,6 +28,7 @@ static void crash(const std::string& how, const char* path) {
     // Like the game: the guest runs on a second thread.
     std::thread([&] {
         utdc::watch_crashes(path, sys->ctx, sys->memory);
+        for (unsigned f = 0; f < 700; ++f) utdc::log_progress(f, f * 3'336'665ull, f / 2);
         if (how == "stack") std::exit(nest(1u << 20));
         if (how == "access") *static_cast<volatile int*>(nullptr) = 1;
         if (how == "throw") throw std::runtime_error("fatal");
@@ -56,6 +57,8 @@ int main(int argc, char** argv) {
         if ((rc == 0) != (online || how == "handled") || text.rfind("Unreal Tournament DC Recomp ", 0) != 0 ||
             !has("crash: ") || !has("\nguest: pc 0x8c1f093a pr 0x8c1ef320 sp 0x8cfff188\nmap: ") ||
             !has(("map: " + map).c_str()) || has("rivate") ||
+            !has(("\nrunning: frame 300, 150 renders, original, stack 0 KB, pc 0x8c1f093a pr 0x8c1ef320 sp 0x8cfff188, map " + map).c_str()) ||
+            !has("\nrunning: frame 600, ") || has("frame 601") ||
             has("KB down the game's stack") != (how == "stack")) {
             std::fprintf(stderr, "%s, exit %d, log:\n%s", how.c_str(), rc, text.c_str());
             return EXIT_FAILURE;

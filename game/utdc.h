@@ -17,6 +17,8 @@ void set_wide(bool enabled);
 // game's thread: a stack overflow there needs a stack to report from.
 void watch_crashes(const char* path, const dream::sh4::Ctx& c, dream::Memory& m);
 void log_crash(const char* reason);
+// Called on every vblank, writes every five seconds of device time.
+void log_progress(std::uint64_t frame, std::uint64_t cycles, std::uint64_t renders);
 inline unsigned renderHeight = 0;
 inline bool fast = false;
 inline bool unlocked = false;

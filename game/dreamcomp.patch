@@ -586,7 +586,15 @@
      sys.memory.map_mmio(dream::pvr::Core::kRegBase, dream::pvr::Core::kRegEnd, &pvr);
      sys.memory.map_mmio(dream::pvr::Core::kFifoBase, dream::pvr::Core::kFifoEnd, &pvr);
      // The hook fires before the chunk is parsed, so `ta.chunks` is still zero when the stop
-@@ -2362,11 +2326,9 @@
+@@ -2290,6 +2254,7 @@
+         }
+     }
+     sys.spg.on_vblank_out = [&] {
++        utdc::log_progress(sys.spg.frames(), sys.sched.now(), pvr.renders);
+         for (auto* e : dream::host::extensions()) e->on_vblank(sys);
+         if (!scripted.empty()) {
+             const std::uint64_t f = sys.spg.frames();
+@@ -2362,11 +2327,9 @@
          }
          // After the window, because resolving a binding's name to a code needs SDL initialised.
          live->bindings_path =
@@ -599,7 +607,7 @@
          for (auto* e : dream::host::extensions())
              if (e->wants_overlay())
                  live->overlays.push_back(e);
-@@ -2375,8 +2337,6 @@
+@@ -2375,8 +2338,6 @@
              live->window.set_pad_menu_button(false);
              Live* lp = live.get();
              live->window.event_filter = [lp](const void* ev) {
@@ -608,7 +616,7 @@
                  for (auto* e : lp->overlays)
                      if (e->on_event(ev))
                          return true;
-@@ -2384,10 +2344,7 @@
+@@ -2384,10 +2345,7 @@
              };
              auto& hc = dream::host::host_controls();
              hc.quit = [lp] { lp->window.request_close(); };
@@ -620,7 +628,7 @@
              hc.set_rumble = [lp](float v) { lp->window.rumble_scale = std::clamp(v, 0.0f, 1.0f); };
              hc.set_fullscreen = [lp](bool on) { lp->window.set_fullscreen(on); };
              hc.fullscreen = [lp] { return lp->window.fullscreen(); };
-@@ -2409,11 +2366,7 @@
+@@ -2409,11 +2367,7 @@
          rumble_fn = [&live](unsigned port, float strength, unsigned ms) {
              live->window.rumble(port, strength, ms);
          };
@@ -633,7 +641,7 @@
          auto previous_render = std::move(pvr.on_render);
          pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
              if (previous_render)
-@@ -2460,24 +2413,21 @@
+@@ -2460,24 +2414,21 @@
                  else
                      precise_sleep_until(aim);
              }
@@ -670,7 +678,7 @@
              // An extension's pause (dreamcomp: the HUD editor holds a HUD on screen while it is
              // edited). The last display list is drawn again each pass, so changes an extension
              // makes in on_frame() show on the still picture.
-@@ -2515,6 +2465,12 @@
+@@ -2515,6 +2466,12 @@
                  if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
                      live->read_controls(pad_ptr->state, 0);
                  sync_ports(live->window.players());
@@ -683,7 +691,7 @@
                  for (unsigned port = 1; port < port_pads.size(); ++port)
                      if (port_pads[port])
                          live->read_controls(port_pads[port]->state, port);
-@@ -2552,7 +2508,7 @@
+@@ -2552,7 +2509,7 @@
                              auto snap = [&](std::chrono::steady_clock::time_point t) {
                                  const double k = std::round(static_cast<double>((t - vb).count()) /
                                                              static_cast<double>(per.count()));
@@ -692,7 +700,7 @@
                              };
                              const auto budget = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                  sync.budget(period));
-@@ -2592,7 +2548,12 @@
+@@ -2592,7 +2549,12 @@
                      due = now;
                  else
                      due += step;
@@ -706,7 +714,7 @@
                      pacing_sleep_until(due);
                      live->pacing.slept(due);
                  }
-@@ -2872,7 +2833,8 @@
+@@ -2872,7 +2834,8 @@
      sys.sched.profile = host_profile;
      for (auto* e : dream::host::extensions()) e->on_start(sys);
      const auto t0 = std::chrono::steady_clock::now();
@@ -715,7 +723,7 @@
      if (!profile_file.empty())
          host_profiler_start(profile_file, profile_interval_us);
      struct ProfileStop {
-@@ -2921,7 +2883,8 @@
+@@ -2921,7 +2884,8 @@
      } catch (const StopRun& s) {
          stop = s.why;
      } catch (const std::exception& e) {
@@ -724,7 +732,7 @@
          std::fprintf(stderr, "fault: %s (hooks at fault: %p, system: %p)\n", e.what(),
                       static_cast<void*>(dream::sh4::hooks()), static_cast<void*>(&sys));
          rc = 1;
-@@ -3228,7 +3191,7 @@
+@@ -3228,7 +3192,7 @@
                          samples[i].r15, samples[i].r10, samples[i].sr, samples[i].pr);
      }
      if (!report.empty()) {
@@ -733,7 +741,7 @@
          o << text;
      }
      if (stop_on_ta && !reached_ta && rc == 0)
-@@ -3287,7 +3250,7 @@
+@@ -3287,7 +3251,7 @@
                       reinterpret_cast<void*>(r->ExceptionInformation[1]));
      std::fprintf(stderr, "\n");
      // The dump: where the bindings live, which every port has and the player can find.
