@@ -9,11 +9,13 @@
 #include <SDL3/SDL.h>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "dream/render/vk/window.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/maple/maple.h"
+#include "dream/runtime/sh4/abi.h"
 #include "dream/runtime/system.h"
 #include "dreamcomp/hook.h"
 
@@ -57,6 +59,8 @@ struct Properties {
     std::uint32_t menu_mask = 0;
     Address aim_flags = 0;
     std::uint32_t disable_aim_mask = 0;
+    Address level_flags = 0, center_view = 0;
+    std::uint32_t level_mask = 0;
 
     bool ready() const {
         return std::all_of(offset.begin(), offset.end(), [](Address n) { return n != 0; });
@@ -84,6 +88,11 @@ struct Properties {
                     aim_flags = off;
                     disable_aim_mask = m.read32(field + 0x5c);
                 }
+                if (name == "bSnapToLevel") {
+                    level_flags = off;
+                    level_mask = m.read32(field + 0x5c);
+                }
+                if (name == "bSnapLevel") center_view = off;  // byte, not a bit
                 if (trace) {
                     if (name == "Location") location = off;
                     if (name == "ViewRotation") rotation = off;
@@ -116,11 +125,8 @@ struct PcInput {
     std::array<InputButton, wheel_down_code + 1> keys{};
     MouseMotion motion;
     Wheel wheel;
-    void poll_wheel() {
-        const int step = wheel.take();
-        if (step) keys[step < 0 ? wheel_down_code : wheel_up_code].press(false);
-    }
-    bool held(int code) const { return keys[code].held(); }
+    int weapon = 0;  // last requested group, until the game takes it
+    bool held(int code) const { return code != unbound && keys[code].held(); }
     bool held(Action action) const { return held(activeBindings.keys[static_cast<int>(action)]); }
     void tick() { for (auto& button : keys) button.tick(); }
 };
@@ -133,6 +139,7 @@ struct PadInput {
     bool dual = false;
     bool held(Action action) const {
         const int code = activeBindings.pad[static_cast<int>(action)];
+        if (code == unbound) return false;
         if (code == trigger_left) return lt >= 10000;
         if (code == trigger_right) return rt >= 10000;
         return buttons[code];
@@ -149,6 +156,8 @@ struct Player {
     Shortcut shortcut;
     MenuNavigation navigation;
     PadInput pad;
+    CenterView center;
+    bool center_held = false;
     bool menu = false, wait_neutral = false;
     Properties properties;
     Address pawn = 0;
@@ -183,6 +192,35 @@ struct GuestChannels {
     }
 };
 
+// The console's keyboard page filled UInput with commands from this table:
+// KC[port] in USER.INI holds one two-digit index per key, and its default
+// "30 21 22 .. 29" for 0 to 9 selects entries 21 to 30, "SwitchWeapon 1" to
+// "SwitchWeapon 10" (parsed at 0x8c0796e0). Run the same guest strings.
+struct WeaponCommands {
+    static constexpr Address aliases = 0x8c27ab88u;
+    static constexpr Address log = 0x8c258320u;  // GLog, passed to every Exec
+
+    // DCViewport's FExec at +44, called as in its own SETAUTOAIM (0x8c0796a2).
+    // PlayerPawn.SwitchWeapon keeps every rule of the game: it ignores groups
+    // without a carried weapon, and Dying, PlayerWaking and Spectator override
+    // it to do nothing. UInput runs held commands inside ReadInput as well.
+    static void select(dream::sh4::Ctx& c, Memory& m, Address viewport, int slot) {
+        const Address exec = viewport + 44;
+        const Address entry = m.read32(exec) + 8;  // adjustment, function
+        if (m.read32(aliases) != 0x8c20cc78u || !in_ram(entry))
+            return;
+        // The callee preserves the rest of ReadInput's incoming state.
+        const auto input = c.r[4];
+        const auto seconds = c.fr[4];
+        c.r[4] = exec + static_cast<Address>(static_cast<std::int16_t>(m.read16(entry)));
+        c.r[5] = m.read32(aliases + static_cast<Address>(20 + slot) * 4);
+        c.r[6] = m.read32(log);
+        dream::sh4::call_indirect(c, m, m.read32(entry + 4));
+        c.r[4] = input;
+        c.fr[4] = seconds;
+    }
+};
+
 class Controls final : public dream::host::Extension {
 public:
     std::array<Player, 4> players;
@@ -207,10 +245,23 @@ public:
         return route.locked && std::any_of(players.begin(), players.end(),
                                            [](const auto& p){return p.menu;});
     }
+    // A weapon key is a command rather than a held channel. Request it once
+    // per press, and never from a menu, a text entry or the bindings page.
+    void press(int code, bool down) {
+        pc.keys[code].press(down);
+        const int slot = weapon_slot(activeBindings, code);
+        if (slot && route.locked && !paused()) pc.weapon = slot;
+    }
+    void poll_wheel() {
+        if (const int step = pc.wheel.take())
+            press(step < 0 ? wheel_down_code : wheel_up_code, false);
+    }
     void flush() {
         pc = {};
         for (auto& p : players) {
             p.sticks = {};
+            p.center = {};
+            p.center_held = false;
             p.navigation = {};
             p.wait_neutral = true;
         }
@@ -287,6 +338,7 @@ public:
         const auto url = m.read32(travel);
         if (url != previous_url) {
             pc.motion = {};
+            pc.weapon = 0;
             previous_url = url;
         }
         if (frontend_url([&](unsigned i) { return m.read8(travel + i); })) leave();
@@ -338,18 +390,27 @@ public:
                         start_cycles ? static_cast<double>(sys.ctx.cycles - start_cycles) / 200e6 : 0.0);
     }
 
-    void apply(Memory& m, Address input, float seconds) {
-        if (!frame || !(seconds > 0 && seconds <= 1) || !m.read32(0x8c2584dcu))
+    void apply(dream::sh4::Ctx& c, Memory& m) {
+        const Address input = c.r[4];
+        const float seconds = c.fr[4];
+        if (!frame || !in_ram(input) || !(seconds > 0 && seconds <= 1) || !m.read32(0x8c2584dcu))
             return;
         const Address viewport = m.read32(input + 0xea0);
         if (!in_ram(viewport))
             return;
         const Address pawn = m.read32(viewport + 48);
         const unsigned port = m.read16(viewport + 0x100);
-        if (!in_ram(pawn) || port >= players.size())
+        // PlayerPawn.Player must point back to this viewport, including after travel.
+        if (!in_ram(pawn) || port >= players.size() || m.read32(pawn + 0x458) != viewport)
             return;
         auto& player = players[port];
         auto& p = player.properties;
+        // The route locks before the first ReadInput. Never replay a command
+        // from a loading screen or a previous pawn on the newly attached one.
+        if (player.pawn != pawn) {
+            if (!port) pc.weapon = 0;
+            player.center = {};
+        }
         const auto type = m.read32(pawn + 36);
         if (type != p.pawn_class)
             p.resolve(m, type, test);
@@ -365,10 +426,12 @@ public:
         }
         if (!port)
             utdc::note_game_input();
+        if (!p.ready()) return;
+        if (const int slot = !port && keyboard() ? std::exchange(pc.weapon, 0) : 0)
+            WeaponCommands::select(c, m, viewport, slot);
         // On NTSC-U, PlayerPawn.SetAutoAim(B) sets bReducedVis = !B.
         // The frontend saves Auto Aim per DCViewport but the new map's
         // pawn can lose it. Mirror it per player, keeping mouse aim manual.
-        if (!p.ready()) return;
         if (p.aim_flags && p.disable_aim_mask) {
             const auto setting = m.read8(viewport + 0x102);
             const auto flags = m.read32(pawn + p.aim_flags);
@@ -377,8 +440,27 @@ public:
             if (setting <= 1 && updated != flags)
                 m.write32(pawn + p.aim_flags, updated);
         }
+        // While walking, PlayerWalking.PlayerMove replaces ViewRotation.Pitch
+        // with the slope ahead (FindStairRotation, 8c0ec100) or 0 on the flat,
+        // as long as bLousyController, bAlwaysLevel and bSnapToLevel are set.
+        // The console cleared bLousyController if a mouse was plugged in (input
+        // poll, 8c07ad80), so only pads were levelled. The port feeds the mouse
+        // through a pad and that flag also drives aim help, bot damage and
+        // rockets. Drop bSnapToLevel instead, the bit behind the per-player
+        // Slope Look switch of the Controller page (SL[port], 8c079664). New
+        // pawns start with it set, hence every update. Pads keep that switch.
+        if (!port && keyboard() && p.level_flags && p.level_mask) {
+            const auto flags = m.read32(pawn + p.level_flags);
+            const auto updated = activeBindings.slope_look ? flags | p.level_mask : flags & ~p.level_mask;
+            if (updated != flags)
+                m.write32(pawn + p.level_flags, updated);
+        }
         if (!enabled && !(keyboard() && !port))
             return;
+        // USER.INI defines CenterView as "Button bSnapLevel", which the console
+        // bound to End. No pad preset uses it, so the byte is ours to write.
+        if (p.center_view)
+            m.write8(pawn + p.center_view, player.center.step(player.center_held, seconds));
         if (test && !port && frame >= 1900) {
             ++updates;
             elapsed += seconds;
@@ -552,7 +634,7 @@ void note_event(const void* raw) {
     } else if (!(e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT) &&
                  e.key.key == SDLK_RETURN)) {
         const auto code = input_code(Device::Keyboard, raw);
-        if (code > 0) pc.keys[code].press(true);
+        if (code > 0) controls.press(code, true);
     }
 }
 
@@ -713,6 +795,7 @@ void play_pad(Pad& pad, Player& player, bool keyboard, int deadzone) {
     if (held(Action::Crouch)) mask |= kX;
     if (held(Action::Scores)) mask |= kB;
     if (held(Action::Pause) && !player.shortcut.both) mask |= kStart;
+    player.center_held = held(Action::Center);
     pad.buttons = static_cast<std::uint16_t>(~mask);
 }
 } // namespace
@@ -732,7 +815,7 @@ void sample(const dream::render::vk::Window& window,
         controls.was_paused = paused;
     }
     const bool menu = !match_locked() || paused;
-    if (!blocked) controls.pc.poll_wheel();
+    if (!blocked) controls.poll_wheel();
     for (unsigned port = 0; port < pads.size(); ++port) {
         if (!pads[port]) continue;
         auto& pad = pads[port]->state;
@@ -740,6 +823,7 @@ void sample(const dream::render::vk::Window& window,
         pad = {};
         auto& player = controls.players[port];
         player.sticks = {};
+        player.center_held = false;
         if (blocked || (controls.test && port != 0)) continue;
         // A second attached pad must not leak presses into a solo keyboard
         // match. Other local players keep their own viewport and gamepad.
@@ -775,6 +859,6 @@ void sample(const dream::render::vk::Window& window,
 }  // namespace utdc::controls
 
 DC_HOOK_ENTRY(dual_stick) {
-    utdc::controls::controls.apply(m, c.r[4], c.fr[4]);
+    utdc::controls::controls.apply(c, m);
     return false;
 }

@@ -16,7 +16,7 @@ struct Editor {
         return page == Page::Pad ? controls::Device::Gamepad : controls::Device::Keyboard;
     }
     int actions() const { return page == Page::Video ? 0 : controls::action_count(device()); }
-    int rows() const { return page == Page::Video ? 8 : actions() + (page == Page::Pad ? 6 : 3); }
+    int rows() const { return page == Page::Video ? 8 : actions() + (page == Page::Pad ? 6 : 4); }
     static constexpr int visible = 10;
     void reveal() {
         if (row < rows())

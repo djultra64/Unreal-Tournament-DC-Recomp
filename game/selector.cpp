@@ -10,7 +10,7 @@ namespace utdc {
 namespace {
 using namespace native;
 using controls::Device;
-enum class Key { Up, Down, Left, Right, Select, Apply, Cancel };
+enum class Key { Up, Down, PageUp, PageDown, Left, Right, Select, Apply, Cancel };
 template<class T, class U, std::size_t N>
 void cycle(T& value, const std::array<U, N>& choices, int direction) {
     const int current = int(std::find(choices.begin(), choices.end(), value) - choices.begin());
@@ -76,6 +76,8 @@ class Options final : public dream::host::Extension {
             if (e.row == e.actions()+4 && !controls::match_locked()) s.dual = !s.dual;
         } else if (e.page == Page::Keys && e.row == e.actions()+1) {
             b.mouse_y = -b.mouse_y;
+        } else if (e.page == Page::Keys && e.row == e.actions()+2) {
+            b.slope_look = !b.slope_look;
         }
     }
 
@@ -86,7 +88,7 @@ class Options final : public dream::host::Extension {
                 pending = SettingsAction::Cancel;
                 if (k == Key::Select && e.row == 1)
                     if (auto& quit = dream::host::host_controls().quit) quit();
-            } else if (k != Key::Apply) e.row ^= 1;
+            } else if (k != Key::Apply && k != Key::PageUp && k != Key::PageDown) e.row ^= 1;
             return;
         }
         const int rows = e.rows();
@@ -100,6 +102,12 @@ class Options final : public dream::host::Extension {
             pending = SettingsAction::Apply;
         } else if (k == Key::Up || k == Key::Down) {
             e.row = (e.row + (k == Key::Up ? -1 : 1) + rows + 2) % (rows+2);
+            e.reveal();
+        } else if (k == Key::PageUp || k == Key::PageDown) {
+            if (rows <= Editor::visible) return;
+            // Keep one row in common and stop at either end of the list.
+            const int step = k == Key::PageUp ? 1-Editor::visible : Editor::visible-1;
+            e.row = std::clamp(std::min(e.row, rows-1) + step, 0, rows-1);
             e.reveal();
         } else if (e.row >= rows) {
             e.row = e.row == rows ? rows+1 : rows;
@@ -223,6 +231,8 @@ public:
             switch (ev.key.key) {
                 case SDLK_UP: case SDLK_W: key(Key::Up); break;
                 case SDLK_DOWN: case SDLK_S: key(Key::Down); break;
+                case SDLK_PAGEUP: key(Key::PageUp); break;
+                case SDLK_PAGEDOWN: key(Key::PageDown); break;
                 case SDLK_LEFT: case SDLK_A: key(Key::Left); break;
                 case SDLK_RIGHT: case SDLK_D: key(Key::Right); break;
                 case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: key(Key::Select); break;
@@ -237,6 +247,8 @@ public:
                 case SDL_GAMEPAD_BUTTON_START: key(Key::Apply); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: key(Key::Up); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: key(Key::Down); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: key(Key::PageUp); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: key(Key::PageDown); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_LEFT: key(Key::Left); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key(Key::Right); break;
                 default: break;

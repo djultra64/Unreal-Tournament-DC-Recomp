@@ -45,8 +45,10 @@ def main():
                 values.get("bots") == 7 and values.get("unlock"),
                 f"incorrect settings {values}")
         profile = (root / "user/controls-v2.txt").read_text().splitlines()
-        require(len(profile) == 3 and len(profile[1].split()) == 13 and len(profile[2].split()) == 9,
-                "profile missing keyboard or controller bindings")
+        require(len(profile) == 6 and len(profile[1].split()) == 13 and len(profile[2].split()) == 9 and
+                profile[3].strip() == "weapons 30 31 32 33 34 35 36 37 38 39" and
+                profile[4].strip() == "center 77 8" and profile[5] == "slope 0",
+                "profile missing keyboard, controller, weapon or view settings")
         print("Options OK: cancel, save, VSync, seven bots, unlock, native controls and profiles")
 
 

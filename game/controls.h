@@ -107,6 +107,18 @@ struct MouseMotion {
     }
 };
 
+// PlayerInput eases the view to level while bSnapLevel is set, but gives up at
+// the next vertical look input. A moving mouse would stop a tap half way. Each
+// update scales the pitch by 1 - 12 dt and snaps it to 0 below 1000 units, so
+// a quarter of a second is enough from straight up or down at any frame rate.
+struct CenterView {
+    float elapsed = 0;
+    bool step(bool held, float seconds) {
+        elapsed = held || (elapsed > 0 && elapsed < 0.25f) ? elapsed + seconds : 0;
+        return elapsed > 0;
+    }
+};
+
 // High-resolution wheel events may be fractional or contain several steps.
 // Each queued step gets three pressed and three released NTSC polls.
 struct Wheel {

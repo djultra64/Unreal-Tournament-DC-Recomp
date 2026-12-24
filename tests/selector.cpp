@@ -91,6 +91,11 @@ int main() {
     check(poll_settings(draft)==SettingsAction::Cancel && !editing &&
           currentSettings.height==1080 && currentSettings.vsync, "cancel without modifying settings");
     enter();
+    key(SDLK_PAGEDOWN);
+    SDL_Event shoulder{};
+    shoulder.type=SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    shoulder.gbutton.button=SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    send(shoulder);
     key(SDLK_RIGHT);
     for (int i=0; i<4; ++i) key(SDLK_DOWN);
     key(SDLK_RIGHT);
@@ -138,6 +143,47 @@ int main() {
     click(252,393);
     check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[6]==SDL_SCANCODE_G &&
           activeBindings.keys[0]==SDL_SCANCODE_P, "wheel and hover keep scrolled rows in place");
+    // 14 actions, ten weapon groups and four settings.
+    enter();
+    key(SDLK_PAGEDOWN);
+    key(SDLK_PAGEDOWN);
+    key(SDLK_RETURN);
+    key(SDLK_6,SDL_SCANCODE_6);
+    key(SDLK_PAGEDOWN);
+    key(SDLK_PAGEDOWN);
+    key(SDLK_UP);
+    key(SDLK_RIGHT);
+    key(SDLK_UP);
+    key(SDLK_RIGHT);
+    key(SDLK_PAGEUP);
+    key(SDLK_PAGEUP);
+    key(SDLK_PAGEUP);
+    key(SDLK_PAGEUP);
+    key(SDLK_RETURN);
+    key(SDLK_J,SDL_SCANCODE_J);
+    key(SDLK_UP);
+    key(SDLK_UP);
+    key(SDLK_RETURN);
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[18]==SDL_SCANCODE_6 &&
+          activeBindings.keys[19]==SDL_SCANCODE_5 && activeBindings.mouse_y==-1 && activeBindings.slope_look &&
+          activeBindings.keys[0]==SDL_SCANCODE_J, "reach every keyboard row by page");
+    enter();
+    wheel.wheel.y=-1;
+    for (int n=0;n<27;++n) send(wheel);
+    click(370,232); // Sixth visible row on the last page: weapon 10.
+    key(SDLK_END,SDL_SCANCODE_END);
+    click(370,316);
+    click(252,393);
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys[23]==SDL_SCANCODE_END &&
+          activeBindings.keys[9]==SDL_SCANCODE_0 && !activeBindings.slope_look, "scrolled weapon and slope hit targets");
+    enter();
+    key(SDLK_UP);
+    key(SDLK_UP);
+    key(SDLK_UP);
+    click(370,344);
+    click(252,393);
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.keys==Bindings{}.keys &&
+          activeBindings.mouse_y==1 && !activeBindings.slope_look, "reset the entire keyboard page");
     m.write32(page+44,controller);
     m.write32(row+32,presetId);
     m.write32(row+52,presetAction);
@@ -154,7 +200,11 @@ int main() {
     button.type=SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     button.gbutton.button=SDL_GAMEPAD_BUTTON_WEST;
     send(button);
-    for (int i=0;i<12;++i) key(SDLK_DOWN);
+    button.gbutton.button=SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    send(button);
+    button.gbutton.button=SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+    send(button);
+    for (int i=0;i<13;++i) key(SDLK_DOWN);
     key(SDLK_RIGHT);
     click(252,393);
     check(poll_settings(draft)==SettingsAction::Apply && activeBindings.pad[0]==SDL_GAMEPAD_BUTTON_WEST &&

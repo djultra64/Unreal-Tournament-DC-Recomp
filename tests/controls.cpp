@@ -102,6 +102,25 @@ void routing() {
           "frontend should resume ordinary connection order");
 }
 
+void center_view() {
+    // The easing in PlayerPawn.PlayerWalking.PlayerMove, for a one-tick tap.
+    for (float hz : {12.0f, 30.0f, 60.0f, 144.0f, 240.0f})
+        for (float start : {18000.0f, -16384.0f, 1500.0f}) {
+            CenterView view;
+            float pitch = start, time = 0;
+            for (bool held = true; view.step(held, 1 / hz); held = false) {
+                pitch *= 1 - 12 * std::min(0.0833f, 1 / hz);
+                if (std::abs(pitch) < 1000) pitch = 0;
+                time += 1 / hz;
+                check(time < 0.4f, "tap latched the view");
+            }
+            check(pitch == 0, "tap left the view tilted");
+        }
+    CenterView view;
+    for (int i = 0; i < 60; ++i) check(view.step(true, 1 / 60.0f), "held key released early");
+    check(!view.step(false, 1 / 60.0f) && !view.step(false, 1 / 60.0f), "release after a long hold");
+}
+
 void wheel_and_mouse() {
     Wheel wheel;
     wheel.add(0.4f);
@@ -176,4 +195,5 @@ int main() {
     shortcuts();
     routing();
     wheel_and_mouse();
+    center_view();
 }
