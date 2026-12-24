@@ -104,6 +104,7 @@ class Options final : public dream::host::Extension {
             e.row = (e.row + (k == Key::Up ? -1 : 1) + rows + 2) % (rows+2);
             e.reveal();
         } else if (k == Key::PageUp || k == Key::PageDown) {
+            if (rows <= Editor::visible) return;
             // Keep one row in common and stop at either end of the list.
             const int step = k == Key::PageUp ? 1-Editor::visible : Editor::visible-1;
             e.row = std::clamp(std::min(e.row, rows-1) + step, 0, rows-1);
