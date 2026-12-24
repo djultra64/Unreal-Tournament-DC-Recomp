@@ -6,6 +6,7 @@
 #include <istream>
 #include <ostream>
 #include <span>
+#include <sstream>
 
 namespace utdc::controls {
 namespace {
@@ -180,39 +181,45 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
     const auto used = [](const auto& codes, int x) {
         return x != unbound && std::find(codes.begin(), codes.end(), x) != codes.end();
     };
-    const auto read = [&](Device device, auto& codes, Action first, Action last) {
+    const auto read = [&](std::istream& in, Device device, auto& codes, Action first, Action last) {
         for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i) {
             int x;
-            if (!(stream >> x) || (x != unbound && !valid(device, x)) || used(codes, x)) return false;
+            if (!(in >> x) || (x != unbound && !valid(device, x)) || used(codes, x)) return false;
             codes[i] = x;
         }
         return true;
     };
-    if (!read(Device::Keyboard, candidate.keys, Action::Primary, Action::Center) ||
-        !read(Device::Keyboard, candidate.keys, Action::Forward, Action::Weapon1) ||
-        !read(Device::Gamepad, candidate.pad, Action::Primary, Action::Center))
+    if (!read(stream, Device::Keyboard, candidate.keys, Action::Primary, Action::Center) ||
+        !read(stream, Device::Keyboard, candidate.keys, Action::Forward, Action::Weapon1) ||
+        !read(stream, Device::Gamepad, candidate.pad, Action::Primary, Action::Center))
         return false;
-    bool weapons = false, center = false;
-    for (std::string line; stream >> line;) {
-        if (line == "weapons") {
-            weapons = read(Device::Keyboard, candidate.keys, Action::Weapon1, Action::Count);
-            if (!weapons) return false;
-        } else if (line == "center") {
-            center = read(Device::Keyboard, candidate.keys, Action::Center, Action::Forward) &&
-                     read(Device::Gamepad, candidate.pad, Action::Center, Action::Forward);
-            if (!center) return false;
-        } else if (line == "slope") {
-            if (!(stream >> candidate.slope_look)) return false;
-        } else if (line == "unbound") {
+    bool weapons = false, center = false, slope = false, gaps = false;
+    for (std::string line; std::getline(stream, line);) {
+        std::istringstream row(line);
+        std::string name;
+        row >> name;
+        if (name == "weapons") {
+            if (weapons || !read(row, Device::Keyboard, candidate.keys, Action::Weapon1, Action::Count)) return false;
+            weapons = true;
+        } else if (name == "center") {
+            if (center || !read(row, Device::Keyboard, candidate.keys, Action::Center, Action::Forward) ||
+                !read(row, Device::Gamepad, candidate.pad, Action::Center, Action::Forward)) return false;
+            center = true;
+        } else if (name == "slope") {
+            if (slope || !(row >> candidate.slope_look)) return false;
+            slope = true;
+        } else if (name == "unbound") {
             unsigned keys, pad;
             constexpr auto center_bit = 1u << static_cast<int>(Action::Center);
-            if (!(stream >> keys >> pad) || keys >= (1u << static_cast<int>(Action::Weapon1)) ||
+            if (gaps || !(row >> keys >> pad) || keys >= (1u << static_cast<int>(Action::Weapon1)) ||
                 (keys & center_bit) || pad >= center_bit) return false;
+            gaps = true;
             for (unsigned i = 0; i < candidate.keys.size(); ++i)
                 if (keys & (1u << i)) candidate.keys[i] = unbound;
             for (unsigned i = 0; i < candidate.pad.size(); ++i)
                 if (pad & (1u << i)) candidate.pad[i] = unbound;
-        } else std::getline(stream, line);
+        } else continue; // Ignore unknown rows from newer builds.
+        if (row >> name) return false;
     }
     // A default for a new row never takes a key the player already assigned.
     const auto add = [&](auto& codes, const auto& initial, Action first, Action last) {

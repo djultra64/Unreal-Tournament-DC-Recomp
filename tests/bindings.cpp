@@ -108,9 +108,13 @@ void migration() {
     std::istringstream shared(std::string(old_profile) + "weapons 26 31 32 33 34 35 36 37 38 39\n");
     std::istringstream flag(std::string(old_profile) + "slope 2\n");
     std::istringstream cut(std::string(old_profile) + "weapons 30 31\n");
+    std::istringstream suffix(std::string(old_profile) + "slope 1x\n");
+    std::istringstream repeated(std::string(old_profile) + "center 77 8\ncenter 13 7\n");
+    std::istringstream missing(std::string(old_profile) + "center 77\n8\n");
     check(!read_profile(duplicate, saved) && !read_profile(shared, saved) && !read_profile(cut, saved) &&
-          !read_profile(flag, saved) &&
-          saved.keys == Bindings{}.keys, "damaged weapon rows accepted");
+          !read_profile(flag, saved) && !read_profile(suffix, saved) && !read_profile(repeated, saved) &&
+          !read_profile(missing, saved) && !saved.slope_look && saved.keys == Bindings{}.keys,
+          "damaged profile rows accepted");
 }
 
 void view() {
