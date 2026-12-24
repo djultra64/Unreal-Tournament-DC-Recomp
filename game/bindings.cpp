@@ -14,7 +14,11 @@ constexpr int wheel_up = wheel_up_code, wheel_down = wheel_down_code;
 constexpr int lt = trigger_left, rt = trigger_right;
 constexpr std::array labels{"Primary Fire", "Alt Fire", "Prev Weapon", "Next Weapon",
                             "Jump", "Crouch", "Target Lock", "Scores", "Pause",
-                            "Move Forward", "Move Back", "Strafe Left", "Strafe Right"};
+                            "Move Forward", "Move Back", "Strafe Left", "Strafe Right",
+                            // Same groups and names as the console's keyboard page.
+                            "Hammer/Translocator", "Enforcer", "Bio Rifle", "Shock Rifle",
+                            "Pulse Gun", "Ripper", "Minigun", "Flak Cannon", "Rocket Launcher",
+                            "Sniper Rifle/Redeemer"};
 static_assert(labels.size() == static_cast<int>(Action::Count));
 
 bool valid(Device device, int code) {
@@ -37,7 +41,9 @@ std::string uppercase(std::string s) {
 Bindings::Bindings()
     : keys{mouse(SDL_BUTTON_LEFT), mouse(SDL_BUTTON_RIGHT), wheel_up, wheel_down,
            SDL_SCANCODE_SPACE, SDL_SCANCODE_C, SDL_SCANCODE_E, SDL_SCANCODE_TAB,
-           SDL_SCANCODE_ESCAPE, SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D},
+           SDL_SCANCODE_ESCAPE, SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
+           SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5,
+           SDL_SCANCODE_6, SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9, SDL_SCANCODE_0},
       pad{rt, lt, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
           SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST,
           SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_START} {}
@@ -55,6 +61,7 @@ std::string binding_label(const Bindings& bindings, Device device, Action action
     if (device == Device::Gamepad) {
         const int code = bindings.pad[i];
         switch (code) {
+        case unbound: return "-";
         case SDL_GAMEPAD_BUTTON_SOUTH: return "A";
         case SDL_GAMEPAD_BUTTON_EAST: return "B";
         case SDL_GAMEPAD_BUTTON_WEST: return "X";
@@ -77,6 +84,7 @@ std::string binding_label(const Bindings& bindings, Device device, Action action
     }
     const int code = bindings.keys[i];
     switch (code) {
+    case unbound: return "-";
     case wheel_up: return "WHEEL UP";
     case wheel_down: return "WHEEL DOWN";
     case mouse(SDL_BUTTON_LEFT): return "MOUSE 1";
@@ -115,6 +123,12 @@ int input_code(Device device, const void* sdl_event) {
     return valid(device, code) ? code : -1;
 }
 
+int weapon_slot(const Bindings& bindings, int code) {
+    const auto first = bindings.keys.begin() + static_cast<int>(Action::Weapon1);
+    const auto found = std::find(first, bindings.keys.end(), code);
+    return code == unbound || found == bindings.keys.end() ? 0 : static_cast<int>(found - first) + 1;
+}
+
 bool bind_event(Bindings& bindings, Device device, Action action, const void* sdl_event) {
     const int code = input_code(device, sdl_event);
     const auto i = static_cast<int>(action);
@@ -145,6 +159,8 @@ void reset_bindings(Bindings& bindings, Device device) {
 
 // Persist SDL scancodes and standardized gamepad button IDs. Keep the native
 // Dreamcast bindings file intact, including when a profile can't be read.
+// v0.5 reads the first 13 keys and 9 buttons by position and ignores the rest.
+// Later rows follow on named lines, so either version accepts the other's file.
 bool read_profile(std::istream& stream, Bindings& bindings) {
     int version = 0;
     Bindings candidate;
@@ -156,26 +172,50 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
     if (version == 2 && (!(stream >> candidate.mouse_y >> candidate.deadzone) ||
         (candidate.mouse_y != 1 && candidate.mouse_y != -1) ||
         candidate.deadzone < 0 || candidate.deadzone > 50)) return false;
-    auto read = [&](Device device, auto& codes) {
-        for (auto i = codes.begin(); i != codes.end(); ++i) {
+    const Bindings defaults;
+    candidate.keys.fill(unbound);
+    candidate.pad.fill(unbound);
+    const auto used = [](const auto& codes, int x) {
+        return x != unbound && std::find(codes.begin(), codes.end(), x) != codes.end();
+    };
+    const auto read = [&](Device device, auto& codes, Action first, Action last) {
+        for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i) {
             int x;
-            if (!(stream >> x) || !valid(device, x) || std::find(codes.begin(), i, x) != i)
-                return false;
-            *i = x;
+            if (!(stream >> x) || (x != unbound && !valid(device, x)) || used(codes, x)) return false;
+            codes[i] = x;
         }
         return true;
     };
-    if (!read(Device::Keyboard, candidate.keys) || !read(Device::Gamepad, candidate.pad))
+    if (!read(Device::Keyboard, candidate.keys, Action::Primary, Action::Weapon1) ||
+        !read(Device::Gamepad, candidate.pad, Action::Primary, Action::Forward))
         return false;
+    bool weapons = false;
+    for (std::string line; stream >> line;) {
+        if (line == "weapons") {
+            weapons = read(Device::Keyboard, candidate.keys, Action::Weapon1, Action::Count);
+            if (!weapons) return false;
+        } else std::getline(stream, line);
+    }
+    // A default for a new row never takes a key the player already assigned.
+    const auto add = [&](auto& codes, const auto& initial, Action first, Action last) {
+        for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i)
+            if (!used(codes, initial[i])) codes[i] = initial[i];
+    };
+    if (!weapons) add(candidate.keys, defaults.keys, Action::Weapon1, Action::Count);
     bindings = candidate;
     return true;
 }
 
 void write_profile(std::ostream& stream, const Bindings& b) {
+    const auto write = [&](const auto& codes, Action first, Action last) {
+        for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i) stream << codes[i] << ' ';
+    };
     stream << "2 " << b.right_move << ' ' << b.mouse_sensitivity << ' ' << b.stick_sensitivity << ' ' << b.mouse_y << ' ' << b.deadzone << '\n';
-    for (int key : b.keys) stream << key << ' ';
+    write(b.keys, Action::Primary, Action::Weapon1);
     stream << '\n';
-    for (int button : b.pad) stream << button << ' ';
+    write(b.pad, Action::Primary, Action::Forward);
+    stream << "\nweapons ";
+    write(b.keys, Action::Weapon1, Action::Count);
     stream << '\n';
 }
 } // namespace utdc::controls

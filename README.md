@@ -50,6 +50,7 @@ Use the D-pad, left stick, arrow keys or WASD to navigate. A or Enter accepts, B
 | Look | Right stick | Mouse |
 | Primary / alternate fire | RT / LT | Left / right click |
 | Previous / next weapon | LB / RB (L1 / R1) | Wheel up / down |
+| Select a weapon | - | 1 to 9 and 0 |
 | Jump | A | Space |
 | Crouch | B | C |
 | Target lock | X | E |
@@ -58,6 +59,7 @@ Use the D-pad, left stick, arrow keys or WASD to navigate. A or Enter accepts, B
 
 - **Options → Controller → Player 1 → Button Bindings** lets you remap buttons and triggers. Assigning an occupied button swaps actions. Scroll down for movement stick, sensitivity, dead zone, vertical inversion and the classic Dreamcast layout. PC button assignments are shared between controllers.
 - **Options → Keyboard & Mouse** lets you rebind keys, buttons and the wheel, change mouse sensitivity and invert vertical look. Use **Reset Defaults** to restore the selected device. Change layouts or configure the other device at the main menu.
+- **Number keys** select the same weapon groups as the Dreamcast keyboard: 1 Impact Hammer or Translocator, 2 Enforcer, 3 Bio Rifle, 4 Shock Rifle, 5 Pulse Gun, 6 Ripper, 7 Minigun, 8 Flak Cannon, 9 Rocket Launcher and 0 Sniper Rifle or Redeemer. Press the key again to change between two weapons in one group. Weapons you do not carry are ignored. Each group has its own row in **Options → Keyboard & Mouse**. Page Up and Page Down, or LB and RB, scroll the list by page. A row that shows **-** has no key.
 - **Options → Controller → Player 1 → Auto Aim** applies to that player. With **Off**, aim follows the camera before weapon spread. **On** retains the original assistance. Confirm and enter Practice to let the game write the setting to the VMU. Mouse aim is manual. Target lock remains a separate action.
 - **Alt+Enter** toggles fullscreen. **F10** shows the frame rate. **F12** captures a frame. Hold **Back + Start** for 1.2 seconds to quit.
 
@@ -94,7 +96,7 @@ RecompLauncher supplies `RECOMPLAUNCHER_DATA`. Standalone installations use `%AP
 | --- | --- |
 | `utdc.toml` | Shared port and launcher settings |
 | `user/player1.vmu` | Dreamcast memory card |
-| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity and dead zone |
+| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity and dead zone. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key |
 | `user/bindings.txt` | Legacy control profile, if present |
 | `logs/` | Latest report and three earlier runs |
 | `captures/` | PPM screenshots and diagnostic captures |
@@ -237,10 +239,10 @@ RECOMPLAUNCHER_DATA="$base/music" "$app" --game "$disc" --quick --60fps \
 PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.py "$disc" "$base/play.wav"
 ```
 
-The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match and Auto Aim tests. The latter needs a fresh profile for each pair of runs.
+The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim and weapon key tests. Auto Aim needs a fresh profile for each pair of runs. The weapon key test ends with `Weapon keys: passed`.
 
 ```bash
-for probe in devices auto_aim end_match two_players; do
+for probe in devices auto_aim end_match two_players weapon_keys; do
   cmake -G Ninja -S . -B ".local/$probe" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PROJECT_UnrealDC_INCLUDE="$PWD/tests/$probe.cmake"
   cmake --build ".local/$probe" --target utdc_boot -j 8
@@ -252,6 +254,13 @@ for mode in off on mouse; do
     .local/auto_aim/utdc_boot "${common[@]}" --menu --max-frames 3450
   UTDC_AIM_TEST="$mode" RECOMPLAUNCHER_DATA="$base/$mode" \
     .local/auto_aim/utdc_boot "${common[@]}" --quick --max-frames 2040
+done
+for rate in original 60 unlocked; do
+  pace=(--unthrottled)
+  if [[ $rate == unlocked ]]; then pace=(--no-vsync); fi
+  RECOMPLAUNCHER_DATA="$base/weapons-$rate" .local/weapon_keys/utdc_boot --game "$disc" --rtc-seed 1 \
+    --frame-rate "$rate" "${pace[@]}" --resolution 720 --windowed --present-mode immediate \
+    --no-audio --rumble 0 --quick --bots 0 --max-frames 14000
 done
 for probe in devices end_match; do
   args=(--menu --bots 0 --max-frames 3560)

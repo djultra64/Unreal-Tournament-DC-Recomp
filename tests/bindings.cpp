@@ -13,8 +13,93 @@ static void check(bool ok, const char* message) {
     }
 }
 
+namespace {
+// The profile an unmodified v0.5 build writes, with its 13 keys and 9 buttons.
+constexpr const char* old_profile =
+    "2 1 150 80 -1 32\n513 515 545 546 44 6 8 43 41 26 22 4 7 \n101 100 9 10 0 1 2 3 6 \n";
+
+void press(Bindings& b, Action action, SDL_Scancode code) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_KEY_DOWN;
+    e.key.scancode = code;
+    check(bind_event(b, Device::Keyboard, action, &e), "key rejected");
+}
+
+Action weapon(int slot) { return static_cast<Action>(static_cast<int>(Action::Weapon1) + slot - 1); }
+
+void weapons() {
+    using enum Device;
+    Bindings b;
+    check(action_count(Keyboard) == 23 && action_count(Gamepad) == 9, "weapon rows are keyboard only");
+    const char* keys[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
+    for (int slot = 1; slot <= 10; ++slot)
+        check(binding_label(b, Keyboard, weapon(slot)) == keys[slot - 1] &&
+              weapon_slot(b, b.keys[static_cast<int>(weapon(slot))]) == slot, "default weapon keys");
+    check(!weapon_slot(b, SDL_SCANCODE_W) && !weapon_slot(b, unbound) &&
+          binding_label(b, Gamepad, Action::Weapon1).empty(), "other codes selected a weapon");
+
+    // Swap with a weapon row, a movement row and a wheel step.
+    press(b, weapon(1), SDL_SCANCODE_5);
+    check(weapon_slot(b, SDL_SCANCODE_5) == 1 && weapon_slot(b, SDL_SCANCODE_1) == 5, "weapon rows swap");
+    press(b, weapon(2), SDL_SCANCODE_W);
+    check(weapon_slot(b, SDL_SCANCODE_W) == 2 && binding_label(b, Keyboard, Action::Forward) == "2",
+          "weapon and movement rows swap");
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = 1;
+    check(bind_event(b, Keyboard, weapon(3), &wheel) && weapon_slot(b, wheel_up_code) == 3 &&
+          binding_label(b, Keyboard, Action::Previous) == "3", "wheel selects a weapon");
+    std::stringstream profile;
+    write_profile(profile, b);
+    Bindings saved;
+    check(read_profile(profile, saved) && saved.keys == b.keys && saved.pad == b.pad, "weapon roundtrip");
+}
+
+void migration() {
+    using enum Device;
+    Bindings b;
+    std::istringstream old(old_profile);
+    check(read_profile(old, b) && b.right_move && b.mouse_sensitivity == 150 && b.mouse_y == -1 &&
+          binding_label(b, Keyboard, Action::Secondary) == "MOUSE 2", "v0.5 profile");
+    for (int slot = 1; slot <= 10; ++slot)
+        check(b.keys[static_cast<int>(weapon(slot))] == SDL_SCANCODE_1 + slot - 1, "new defaults");
+
+    // 1 already jumps and 0 opens the scoreboard. Both stay where they are.
+    std::istringstream taken("2 0 100 100 1 20\n513 515 545 546 30 6 8 39 41 26 22 4 7 \n"
+                             "101 100 9 10 0 1 2 3 6 \n");
+    check(read_profile(taken, b) && binding_label(b, Keyboard, Action::Jump) == "1" &&
+          binding_label(b, Keyboard, Action::Scores) == "0" &&
+          binding_label(b, Keyboard, weapon(1)) == "-" && binding_label(b, Keyboard, weapon(10)) == "-" &&
+          weapon_slot(b, SDL_SCANCODE_1) == 0 && weapon_slot(b, SDL_SCANCODE_2) == 2, "player bindings win");
+    std::stringstream profile;
+    write_profile(profile, b);
+    Bindings saved;
+    check(read_profile(profile, saved) && saved.keys == b.keys, "unbound roundtrip");
+    // An unbound row has no key to give in exchange.
+    press(b, weapon(1), SDL_SCANCODE_1);
+    check(weapon_slot(b, SDL_SCANCODE_1) == 1 && binding_label(b, Keyboard, Action::Jump) == "-",
+          "take a key for an unbound row");
+
+    // v0.5 must still find its 13 unique keys and 9 buttons first.
+    std::stringstream fresh;
+    write_profile(fresh, Bindings{});
+    std::string text = fresh.str();
+    check(text.starts_with("2 0 100 100 1 20\n513 515 545 546 44 6 8 43 41 26 22 4 7 \n"
+                           "101 100 9 10 0 1 2 3 6 \n"), "layout read by v0.5");
+    std::istringstream future(text + "gadget 1 2 3\n");
+    check(read_profile(future, saved) && saved.keys == Bindings{}.keys, "unknown later rows");
+    std::istringstream duplicate(std::string(old_profile) + "weapons 30 31 32 33 34 35 36 37 38 30\n");
+    std::istringstream shared(std::string(old_profile) + "weapons 26 31 32 33 34 35 36 37 38 39\n");
+    std::istringstream cut(std::string(old_profile) + "weapons 30 31\n");
+    check(!read_profile(duplicate, saved) && !read_profile(shared, saved) && !read_profile(cut, saved) &&
+          saved.keys == Bindings{}.keys, "damaged weapon rows accepted");
+}
+} // namespace
+
 int main() {
     using enum Device;
+    weapons();
+    migration();
     Bindings b;
     check(!b.right_move && b.mouse_sensitivity == 100 && b.stick_sensitivity == 100, "defaults");
     const char* labels[]{"RT", "LT", "LB", "RB", "A", "B", "X", "Y", "START"};

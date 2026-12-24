@@ -9,11 +9,13 @@
 #include <SDL3/SDL.h>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "dream/render/vk/window.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/maple/maple.h"
+#include "dream/runtime/sh4/abi.h"
 #include "dream/runtime/system.h"
 #include "dreamcomp/hook.h"
 
@@ -116,11 +118,8 @@ struct PcInput {
     std::array<InputButton, wheel_down_code + 1> keys{};
     MouseMotion motion;
     Wheel wheel;
-    void poll_wheel() {
-        const int step = wheel.take();
-        if (step) keys[step < 0 ? wheel_down_code : wheel_up_code].press(false);
-    }
-    bool held(int code) const { return keys[code].held(); }
+    int weapon = 0;  // last requested group, until the game takes it
+    bool held(int code) const { return code != unbound && keys[code].held(); }
     bool held(Action action) const { return held(activeBindings.keys[static_cast<int>(action)]); }
     void tick() { for (auto& button : keys) button.tick(); }
 };
@@ -133,6 +132,7 @@ struct PadInput {
     bool dual = false;
     bool held(Action action) const {
         const int code = activeBindings.pad[static_cast<int>(action)];
+        if (code == unbound) return false;
         if (code == trigger_left) return lt >= 10000;
         if (code == trigger_right) return rt >= 10000;
         return buttons[code];
@@ -183,6 +183,35 @@ struct GuestChannels {
     }
 };
 
+// The console's keyboard page filled UInput with commands from this table:
+// KC[port] in USER.INI holds one two-digit index per key, and its default
+// "30 21 22 .. 29" for 0 to 9 selects entries 21 to 30, "SwitchWeapon 1" to
+// "SwitchWeapon 10" (parsed at 0x8c0796e0). Run the same guest strings.
+struct WeaponCommands {
+    static constexpr Address aliases = 0x8c27ab88u;
+    static constexpr Address log = 0x8c258320u;  // GLog, passed to every Exec
+
+    // DCViewport's FExec at +44, called as in its own SETAUTOAIM (0x8c0796a2).
+    // PlayerPawn.SwitchWeapon keeps every rule of the game: it ignores groups
+    // without a carried weapon, and Dying, PlayerWaking and Spectator override
+    // it to do nothing. UInput runs held commands inside ReadInput as well.
+    static void select(dream::sh4::Ctx& c, Memory& m, Address viewport, int slot) {
+        const Address exec = viewport + 44;
+        const Address entry = m.read32(exec) + 8;  // adjustment, function
+        if (m.read32(aliases) != 0x8c20cc78u || !in_ram(entry))
+            return;
+        // The callee preserves the rest of ReadInput's incoming state.
+        const auto input = c.r[4];
+        const auto seconds = c.fr[4];
+        c.r[4] = exec + static_cast<Address>(static_cast<std::int16_t>(m.read16(entry)));
+        c.r[5] = m.read32(aliases + static_cast<Address>(20 + slot) * 4);
+        c.r[6] = m.read32(log);
+        dream::sh4::call_indirect(c, m, m.read32(entry + 4));
+        c.r[4] = input;
+        c.fr[4] = seconds;
+    }
+};
+
 class Controls final : public dream::host::Extension {
 public:
     std::array<Player, 4> players;
@@ -206,6 +235,17 @@ public:
     bool paused() const {
         return route.locked && std::any_of(players.begin(), players.end(),
                                            [](const auto& p){return p.menu;});
+    }
+    // A weapon key is a command rather than a held channel. Request it once
+    // per press, and never from a menu, a text entry or the bindings page.
+    void press(int code, bool down) {
+        pc.keys[code].press(down);
+        const int slot = weapon_slot(activeBindings, code);
+        if (slot && route.locked && !paused()) pc.weapon = slot;
+    }
+    void poll_wheel() {
+        if (const int step = pc.wheel.take())
+            press(step < 0 ? wheel_down_code : wheel_up_code, false);
     }
     void flush() {
         pc = {};
@@ -338,7 +378,9 @@ public:
                         start_cycles ? static_cast<double>(sys.ctx.cycles - start_cycles) / 200e6 : 0.0);
     }
 
-    void apply(Memory& m, Address input, float seconds) {
+    void apply(dream::sh4::Ctx& c, Memory& m) {
+        const Address input = c.r[4];
+        const float seconds = c.fr[4];
         if (!frame || !(seconds > 0 && seconds <= 1) || !m.read32(0x8c2584dcu))
             return;
         const Address viewport = m.read32(input + 0xea0);
@@ -365,6 +407,8 @@ public:
         }
         if (!port)
             utdc::note_game_input();
+        if (const int slot = !port && keyboard() ? std::exchange(pc.weapon, 0) : 0)
+            WeaponCommands::select(c, m, viewport, slot);
         // On NTSC-U, PlayerPawn.SetAutoAim(B) sets bReducedVis = !B.
         // The frontend saves Auto Aim per DCViewport but the new map's
         // pawn can lose it. Mirror it per player, keeping mouse aim manual.
@@ -552,7 +596,7 @@ void note_event(const void* raw) {
     } else if (!(e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT) &&
                  e.key.key == SDLK_RETURN)) {
         const auto code = input_code(Device::Keyboard, raw);
-        if (code > 0) pc.keys[code].press(true);
+        if (code > 0) controls.press(code, true);
     }
 }
 
@@ -732,7 +776,7 @@ void sample(const dream::render::vk::Window& window,
         controls.was_paused = paused;
     }
     const bool menu = !match_locked() || paused;
-    if (!blocked) controls.pc.poll_wheel();
+    if (!blocked) controls.poll_wheel();
     for (unsigned port = 0; port < pads.size(); ++port) {
         if (!pads[port]) continue;
         auto& pad = pads[port]->state;
@@ -775,6 +819,6 @@ void sample(const dream::render::vk::Window& window,
 }  // namespace utdc::controls
 
 DC_HOOK_ENTRY(dual_stick) {
-    utdc::controls::controls.apply(m, c.r[4], c.fr[4]);
+    utdc::controls::controls.apply(c, m);
     return false;
 }

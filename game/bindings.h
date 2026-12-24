@@ -9,12 +9,15 @@ namespace utdc::controls {
 
 enum class Device { Keyboard, Gamepad };
 enum class Action { Primary, Secondary, Previous, Next, Jump, Crouch, Lock, Scores,
-                    Pause, Forward, Backward, Left, Right, Count };
+                    Pause, Forward, Backward, Left, Right,
+                    // Keyboard rows only. Pads use the prefix up to Pause.
+                    Weapon1, Weapon10 = Weapon1 + 9, Count };
 
 constexpr int action_count(Device device) {
     return static_cast<int>(device == Device::Gamepad ? Action::Forward : Action::Count);
 }
 
+constexpr int unbound = -1;
 constexpr int trigger_left = 100, trigger_right = 101;
 constexpr int mouse_code(int button) { return 512 + button; }
 constexpr int wheel_up_code = mouse_code(33), wheel_down_code = mouse_code(34);
@@ -42,6 +45,8 @@ void save_bindings(const Bindings& bindings);
 bool read_profile(std::istream& stream, Bindings& bindings);
 void write_profile(std::ostream& stream, const Bindings& bindings);
 int input_code(Device device, const void* sdl_event);
+// 1 to 10 for a key or button that selects a weapon group, otherwise 0.
+int weapon_slot(const Bindings& bindings, int code);
 Device method();
 bool match_locked();
 bool allow_event(const void* sdl_event);
