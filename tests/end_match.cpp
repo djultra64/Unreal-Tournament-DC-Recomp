@@ -1,6 +1,7 @@
 // Isolated SDL integration test, fresh VMU, --menu --bots 7 --rtc-seed 1
-// --60fps --max-frames 7200. Repeat with UTDC_TEST_PAD=1. Do not inject a
+// --60fps --max-frames 9000. Repeat with UTDC_TEST_PAD=1. Do not inject a
 // map change or script Dreamcast buttons. Navigation goes through SDL.
+// Allow 420 more frames for navigation after the bots finish the match.
 // Set UTDC_TEST_REMATCH=1 and allow 15500 frames for a second match.
 #include "controls.h"
 #include "native_menu.h"

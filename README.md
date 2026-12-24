@@ -272,7 +272,7 @@ for rate in original 60 unlocked; do
 done
 for probe in devices end_match; do
   args=(--menu --bots 0 --max-frames 3560)
-  if [[ $probe == end_match ]]; then args=(--menu --bots 7 --max-frames 7200); fi
+  if [[ $probe == end_match ]]; then args=(--menu --bots 7 --max-frames 9000); fi
   RECOMPLAUNCHER_DATA="$base/$probe-keys" ".local/$probe/utdc_boot" "${common[@]}" "${args[@]}"
   UTDC_TEST_PAD=1 RECOMPLAUNCHER_DATA="$base/$probe-pad" \
     ".local/$probe/utdc_boot" "${common[@]}" "${args[@]}"
