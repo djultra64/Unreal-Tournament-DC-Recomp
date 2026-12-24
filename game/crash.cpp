@@ -9,7 +9,9 @@
 #include <cstring>
 #include <iterator>
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
@@ -30,11 +32,11 @@ void print_map() {
         if (!(url[i] = static_cast<char>(memory->read8(travel + i)))) break;
     const char* part = std::strtok(url, "?");
     const auto size = part ? std::strlen(part) : 0;
-    if (size < 4 || std::strcmp(part + size - 3, "-dc")) {
-        std::fputs("map: none\n", log);
+    if (size < 4 || std::strcmp(part + size - 3, "-dc") || std::strpbrk(part, "/\\:.@ ")) {
+        std::fputs("none\n", log);
         return;
     }
-    std::fprintf(log, "map: %s", part);
+    std::fputs(part, log);
     while ((part = std::strtok(nullptr, "?")))
         for (const char* key : {"game=", "match=", "numbots=", "dif="})
             if (!std::strncmp(part, key, std::strlen(key))) std::fprintf(log, "?%s", part);
@@ -47,8 +49,9 @@ void on_fault(const char* kind, unsigned long code, std::uintptr_t address) {
     once = 1;
     char reason[96];
     int n = std::snprintf(reason, sizeof reason, "%s 0x%lx", kind, code);
-    // An overflow touches the page below the deepest frame.
-    if (address < stackTop && stackTop - address < (1u << 30))
+    // An overflow touches the page below the deepest frame. Farther than any
+    // stack reaches, the address is just a wild pointer.
+    if (address && address < stackTop && stackTop - address < (1u << 26))
         std::snprintf(reason + n, sizeof reason - n, ", %llu KB down the game's stack",
                       static_cast<unsigned long long>((stackTop - address) >> 10));
     log_crash(reason);
@@ -57,9 +60,10 @@ void on_fault(const char* kind, unsigned long code, std::uintptr_t address) {
 #ifdef _WIN32
 LPTOP_LEVEL_EXCEPTION_FILTER next = nullptr;
 LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
-    const auto& r = *e->ExceptionRecord;
-    on_fault("exception", r.ExceptionCode,
-             r.NumberParameters > 1 ? static_cast<std::uintptr_t>(r.ExceptionInformation[1]) : 0);
+    // Windows names an overflow itself, but not every version adds the address.
+    const auto code = e->ExceptionRecord->ExceptionCode;
+    on_fault("exception", code,
+             code == EXCEPTION_STACK_OVERFLOW ? static_cast<std::uintptr_t>(e->ContextRecord->Rsp) : 0);
     return next ? next(e) : EXCEPTION_EXECUTE_HANDLER;
 }
 void on_abort(int code) { on_fault("signal", static_cast<unsigned long>(code), 0); }
@@ -103,7 +107,10 @@ void watch_crashes(const char* path, const dream::sh4::Ctx& c, dream::Memory& m)
 
 void log_crash(const char* reason) {
     if (!log) return;
-    std::fprintf(log, "crash: %s\nguest: pc 0x%08x pr 0x%08x\n", reason, guest->pc, guest->pr);
+    // A path can hold the name of an account.
+    if (std::strpbrk(reason, "/\\")) reason = "runtime error";
+    std::fprintf(log, "crash: %s\nguest: pc 0x%08x pr 0x%08x sp 0x%08x\nmap: ", reason, guest->pc, guest->pr,
+                 guest->r[15]);
     std::fflush(log);
     print_map();
     std::fflush(log);
