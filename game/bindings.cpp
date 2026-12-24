@@ -5,6 +5,7 @@
 #include <array>
 #include <istream>
 #include <ostream>
+#include <span>
 
 namespace utdc::controls {
 namespace {
@@ -202,6 +203,15 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
             if (!center) return false;
         } else if (line == "slope") {
             if (!(stream >> candidate.slope_look)) return false;
+        } else if (line == "unbound") {
+            unsigned keys, pad;
+            constexpr auto center_bit = 1u << static_cast<int>(Action::Center);
+            if (!(stream >> keys >> pad) || keys >= (1u << static_cast<int>(Action::Weapon1)) ||
+                (keys & center_bit) || pad >= center_bit) return false;
+            for (unsigned i = 0; i < candidate.keys.size(); ++i)
+                if (keys & (1u << i)) candidate.keys[i] = unbound;
+            for (unsigned i = 0; i < candidate.pad.size(); ++i)
+                if (pad & (1u << i)) candidate.pad[i] = unbound;
         } else std::getline(stream, line);
     }
     // A default for a new row never takes a key the player already assigned.
@@ -219,14 +229,32 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
 }
 
 void write_profile(std::ostream& stream, const Bindings& b) {
-    const auto write = [&](const auto& codes, Action first, Action last) {
+    // An empty row can take a key from a v0.5 action. That reader rejects
+    // the entire file on -1, so give it a free default and mark the gap for us.
+    const Bindings defaults;
+    auto legacy = b;
+    const auto fill = [](auto& codes, const auto& initial, Action end) {
+        unsigned mask = 0;
+        const auto free = [&](int code) { return std::find(codes.begin(), codes.end(), code) == codes.end(); };
+        for (int i = 0; i < static_cast<int>(end); ++i) {
+            if (i == static_cast<int>(Action::Center) || codes[i] != unbound) continue;
+            mask |= 1u << i;
+            // There are as many distinct defaults as rows, and at least one gap.
+            codes[i] = free(initial[i]) ? initial[i] : *std::find_if(initial.begin(), initial.end(), free);
+        }
+        return mask;
+    };
+    const auto keys = fill(legacy.keys, defaults.keys, Action::Weapon1);
+    const auto pad = fill(legacy.pad, defaults.pad, Action::Center);
+    const auto write = [&](std::span<const int> codes, Action first, Action last) {
         for (auto i = static_cast<int>(first); i < static_cast<int>(last); ++i) stream << codes[i] << ' ';
     };
     stream << "2 " << b.right_move << ' ' << b.mouse_sensitivity << ' ' << b.stick_sensitivity << ' ' << b.mouse_y << ' ' << b.deadzone << '\n';
-    write(b.keys, Action::Primary, Action::Center);
-    write(b.keys, Action::Forward, Action::Weapon1);
+    write(legacy.keys, Action::Primary, Action::Center);
+    write(legacy.keys, Action::Forward, Action::Weapon1);
     stream << '\n';
-    write(b.pad, Action::Primary, Action::Center);
+    write(legacy.pad, Action::Primary, Action::Center);
+    if (keys || pad) stream << "\nunbound " << keys << ' ' << pad;
     stream << "\nweapons ";
     write(b.keys, Action::Weapon1, Action::Count);
     stream << "\ncenter ";

@@ -99,7 +99,7 @@ RecompLauncher supplies `RECOMPLAUNCHER_DATA`. Standalone installations use `%AP
 | --- | --- |
 | `utdc.toml` | Shared port and launcher settings |
 | `user/player1.vmu` | Dreamcast memory card |
-| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity, dead zone and Slope Look for the mouse. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key |
+| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity, dead zone and Slope Look for the mouse. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key. If you leave an older action unassigned, v0.5 uses a free default for it. Saving in v0.5 drops the new rows |
 | `user/bindings.txt` | Legacy control profile, if present |
 | `logs/` | Latest report and three earlier runs |
 | `captures/` | PPM screenshots and diagnostic captures |

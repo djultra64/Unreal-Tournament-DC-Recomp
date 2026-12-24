@@ -79,6 +79,22 @@ void migration() {
     press(b, weapon(1), SDL_SCANCODE_1);
     check(weapon_slot(b, SDL_SCANCODE_1) == 1 && binding_label(b, Keyboard, Action::Jump) == "-",
           "take a key for an unbound row");
+    // v0.5 rejects the whole profile if a swap leaves even one -1 in its rows.
+    press(b, weapon(10), SDL_SCANCODE_SPACE);
+    b.pad[static_cast<int>(Action::Center)] = unbound;
+    SDL_Event button{};
+    button.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    button.gbutton.button = SDL_GAMEPAD_BUTTON_WEST;
+    check(bind_event(b, Gamepad, Action::Center, &button), "take a button for an unbound row");
+    std::stringstream swapped;
+    write_profile(swapped, b);
+    std::istringstream legacy(swapped.str());
+    for (int i = 0; i < 3; ++i) {
+        std::string line;
+        check(std::getline(legacy, line) && line.find("-1") == std::string::npos, "unbound v0.5 row");
+    }
+    check(read_profile(swapped, saved) && saved.keys == b.keys && saved.pad == b.pad,
+          "unbound legacy actions did not roundtrip");
 
     // v0.5 must still find its 13 unique keys and 9 buttons first.
     std::stringstream fresh;
