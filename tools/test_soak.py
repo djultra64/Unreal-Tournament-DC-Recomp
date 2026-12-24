@@ -66,12 +66,15 @@ def main():
     if run.returncode or "stop: frame limit" not in output:
         raise SystemExit(f"soak failed ({run.returncode}), stack {deepest} KB\n{output[-450:]}")
     expected = {CURSE.partition("?")[0].lower()} if args.tournament else {u.partition("?")[0].lower() for u in urls}
-    if len(matches) < 3 or not {url for _, url in matches} <= expected:
-        raise SystemExit(f"no match on {', '.join(sorted(expected))}\n{report[:900]}")
+    # A tied CTF match goes on until the next capture, so give those maps a run each.
+    played = {url for _, url in matches}
+    if len(matches) < 3 or played != expected:
+        raise SystemExit(f"not played: {', '.join(sorted(expected - played)) or 'the match'}, "
+                         f"also seen: {', '.join(sorted(played - expected)) or 'nothing'}\n{report[:900]}")
     missed = re.search(r"^untranslated call targets: (\d+)\n(?:0x.*\n)*", report, re.M)
     if not missed or missed[1] != "0":
         raise SystemExit(f"soak reached code without a translation, stack {deepest} KB\n{missed and missed[0]}")
-    print(f"Soak OK: {args.frames} frames, seed {args.seed}, {args.rate}, stack {deepest} KB")
+    print(f"Soak OK: {len(played)} map(s), {args.frames} frames, seed {args.seed}, {args.rate}, stack {deepest} KB")
 
 
 if __name__ == "__main__":

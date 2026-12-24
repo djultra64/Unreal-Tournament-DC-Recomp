@@ -214,7 +214,7 @@ python3 tools/test_controls.py "$base/sticks.log"
 
 Omit `--window` from the package test for a headless manifest and disc check. The other tests render the game. The input test expects a free first controller port.
 
-The soak test looks for the kind of fault that takes minutes of play to end a match. It limits the stack on Linux to 1 MB, reads the progress lines of the session log and fails if any game code ran without a translation. With `--tournament` it climbs from the original menus to Curse on the Deathmatch ladder with a fresh card, and holds the sticks still through `--test-neutral` while the player fires and respawns. The other form needs the `soak` fixture described below.
+The soak test looks for the kind of fault that takes minutes of play to end a match. It limits the stack on Linux to 1 MB, reads the progress lines of the session log and fails if any game code ran without a translation or if a map was never played. With `--tournament` it climbs from the original menus to Curse on the Deathmatch ladder with a fresh card, and holds the sticks still through `--test-neutral` while the player fires and respawns. The other form needs the `soak` fixture described below.
 
 ```bash
 python3 tools/test_soak.py "$app" "$disc" --tournament
@@ -280,8 +280,8 @@ run_utdc_split wide --wide --resolution 720 --screenshot-at "$frames" --max-fram
 run_utdc_split uhd --wide --resolution 2160 --screenshot-at 2150,2340,2450,2650,2810,2940 --max-frames 3040
 python3 tools/test_split.py "$base/reference" "$base/wide" --uhd "$base/uhd"
 python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --frames 100000
-python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --rate unlocked --seed 2 \
-  "dm-Curse-dc?numbots=7?dif=7?sl=15?tl=0" "ctf-Face-dc?game=botpack.ctfgame?numbots=7?dif=5?sl=0?tl=3"
+python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --rate unlocked --seed 2 --frames 60000 \
+  "dm-Codex-dc?numbots=5?dif=5?sl=0?tl=1" "ctf-Face-dc?game=botpack.ctfgame?numbots=7?dif=5?sl=0?tl=1"
 ```
 
 </details>
