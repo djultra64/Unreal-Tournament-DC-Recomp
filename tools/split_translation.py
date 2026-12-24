@@ -5,6 +5,12 @@ import sys
 from pathlib import Path
 
 
+def write(path, text):
+    # An untouched unit keeps its time stamp, so the build does not compile it again.
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+
+
 def main():
     source = Path(sys.argv[1]).read_text(encoding="utf-8")
     output = Path(sys.argv[2])
@@ -22,14 +28,12 @@ def main():
     if not boundaries[1:] or body[boundaries[-1]:].strip():
         raise ValueError("Unrecognized function boundaries in generated code")
     output.mkdir(exist_ok=True, parents=True)
-    (output / "declarations.inc").write_text(declarations, encoding="utf-8")
+    write(output / "declarations.inc", declarations)
     for i in range(count):
         first = boundaries[i * (len(boundaries) - 1) // count]
         last = boundaries[(i + 1) * (len(boundaries) - 1) // count]
         footer = source[registry:] if i == count - 1 else "} // namespace dream::gen\n"
-        (output / f"part{i}.cpp").write_text(
-            '#include "declarations.inc"\n' + body[first:last] + footer, encoding="utf-8"
-        )
+        write(output / f"part{i}.cpp", '#include "declarations.inc"\n' + body[first:last] + footer)
 
 
 if __name__ == "__main__":

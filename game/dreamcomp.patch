@@ -739,27 +739,6 @@
      if (c.cycles > sched.now())
          sched.advance_to(c.cycles);  // devices raise their interrupts here
      deliver_pending(c, m);
-@@ -180,11 +183,17 @@
-     if (untranslated_sites.size() < 32)
-         untranslated_sites.emplace_back(pc, c.pc);
- #ifdef DREAM_DEV_INTERPRETER
--    // No return address to stop at: interpret until the run ends or the next non-local return
--    // (which propagates to sh4::run_guest).
-+    // UT NTSC-U: the pause menu's BRAF at 8c187b52 enters an untranslated
-+    // tail of 8c1874c0. Its native caller is still on the host stack. The
-+    // epilogue restores PR from the stack frame (r14 + 200), not live PR.
-+    // Stop at that return or each paused frame enters the main loop again.
-+    // Real non-local resumes still run to the next dispatch as usual.
-+    constexpr auto pause_return = 0x8c07b73au;
-+    const bool pause_tail = pc == 0x8c188ba0u && c.r[14] == c.r[15] &&
-+                            m.read32(c.r[14] + 200) == pause_return;
-     c.pc = pc;
-     devinterp::Stats st;
--    devinterp::run(c, m, 0xFFFFFFFFu, {}, &st);
-+    devinterp::run(c, m, pause_tail ? pause_return : 0xFFFFFFFFu, {}, &st);
-     interpreter_runs += st.runs;
-     interpreted_instructions += st.instructions;
-     interpreter_native_calls += st.native_calls;
 --- a/spg.cpp
 +++ b/spg.cpp
 @@ -1,4 +1,5 @@
