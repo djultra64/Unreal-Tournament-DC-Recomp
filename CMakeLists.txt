@@ -113,6 +113,9 @@ if(BUILD_TESTING)
     dream_target_defaults(utdc_${suite}_test)
     add_test(NAME ${suite} COMMAND utdc_${suite}_test)
   endforeach()
+  # A jump the translator cannot follow ends up in the interpreter on every pass.
+  add_test(NAME translation COMMAND "${Python3_EXECUTABLE}" -c
+    "raise SystemExit('no recovered table' in open('${gen}/utdc_us.report.txt', encoding='utf-8').read())")
   add_executable(utdc_cdda_test tests/cdda.cpp)
   target_link_libraries(utdc_cdda_test PRIVATE dream::runtime)
   dream_target_defaults(utdc_cdda_test)

@@ -195,7 +195,7 @@ The packager writes archives and SHA-256 files under `dist/` or the path passed 
 
 ## Testing
 
-The nine CTest suites cover controls, viewport math, timing, CD audio, Practice setup, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
+The ten CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
 
 ```bash
 install_dir="/path/to/extracted/package"
