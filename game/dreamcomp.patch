@@ -706,7 +706,34 @@
                      pacing_sleep_until(due);
                      live->pacing.slept(due);
                  }
-@@ -3287,7 +3248,7 @@
+@@ -2872,7 +2833,8 @@
+     sys.sched.profile = host_profile;
+     for (auto* e : dream::host::extensions()) e->on_start(sys);
+     const auto t0 = std::chrono::steady_clock::now();
+     auto run_title = [&] {
++    utdc::watch_crashes(report.c_str(), sys.ctx, sys.memory);
+     if (!profile_file.empty())
+         host_profiler_start(profile_file, profile_interval_us);
+     struct ProfileStop {
+@@ -2921,7 +2883,8 @@
+     } catch (const StopRun& s) {
+         stop = s.why;
+     } catch (const std::exception& e) {
+         stop = "fault";
++        utdc::log_crash(e.what());
+         std::fprintf(stderr, "fault: %s (hooks at fault: %p, system: %p)\n", e.what(),
+                      static_cast<void*>(dream::sh4::hooks()), static_cast<void*>(&sys));
+         rc = 1;
+@@ -3228,7 +3191,7 @@
+                         samples[i].r15, samples[i].r10, samples[i].sr, samples[i].pr);
+     }
+     if (!report.empty()) {
+-        std::ofstream o(report);
++        std::ofstream o(report, std::ios::app);
+         o << text;
+     }
+     if (stop_on_ta && !reached_ta && rc == 0)
+@@ -3287,7 +3250,7 @@
                       reinterpret_cast<void*>(r->ExceptionInformation[1]));
      std::fprintf(stderr, "\n");
      // The dump: where the bindings live, which every port has and the player can find.

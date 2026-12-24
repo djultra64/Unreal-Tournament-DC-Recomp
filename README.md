@@ -115,6 +115,7 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - **Disc check fails.** Run `--verify` first. A matching disc prints `T15125N OK` without opening a window. Exit code 3 indicates a revision mismatch. For code 2 check the path, permissions, settings and Vulkan driver.
 - **Quick start stops in a menu.** It automates the original Practice menu. An existing profile may change the sequence. Launch with `--menu` and choose Practice manually.
 - **Settings prevent startup.** Close the game and rename `utdc.toml` to keep a backup. Leave the VMU in place. Try `--windowed --resolution 720 --frame-rate 60 --vsync`.
+- **The game closes on its own.** `logs/latest.log` then starts with the version, a `crash:` line, the position in the game code and the map. It leaves out player names and network addresses. Copy those four lines into your report. The next start moves the file to `logs/previous-1.log`.
 - **A map flickers or input stops.** Include the build, OS, GPU, driver, map, mode, local players, bot count, controls, video settings and steps to reproduce. Review `logs/latest.log` for private paths before sharing it. Keep disc files, memory dumps and saves private.
 
 ## Beta coverage and known limits
@@ -138,7 +139,7 @@ git -C .local/dreamcomp checkout --detach 2f7b7c333e1600ba70c506b86ae1789edf8d54
 git -C .local/dreamcomp submodule update --init --recursive
 ```
 
-The preparation tool extracts only `UTDC.BIN` to `.local/disc-files/`. Both it and CMake check SHA-256 against the US revision. CMake patches private copies of the runtime sources and divides the translation into 48 units plus relocation units. Keep the generated directory private. The executable still checks the disc at runtime.
+The preparation tool extracts only `UTDC.BIN` to `.local/disc-files/`. Both it and CMake check SHA-256 against the US revision. CMake patches private copies of the translator and runtime sources and divides the translation into 48 units plus relocation units. Keep the generated directory private. The executable still checks the disc at runtime.
 
 ### 2. Compile and run unit tests
 
@@ -152,7 +153,7 @@ build=.local/build-linux
 cmake -G Ninja -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build "$build" --target utdc_boot utdc_controls_test utdc_viewport_test \
   utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test \
-  utdc_typography_test utdc_bindings_test -j 8
+  utdc_typography_test utdc_bindings_test utdc_crash_test -j 8
 ctest --test-dir "$build" --output-on-failure
 "$build/utdc_boot" --game "$disc" --verify
 ```
@@ -169,7 +170,7 @@ $disc = 'D:\Games\UT.chd'
 $build = '.local\build-windows'
 python tools/prepare_game.py $disc
 cmake -G Ninja -S . -B $build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$ucrt\python.exe"
-cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test -j 8
+cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_crash_test -j 8
 ctest --test-dir $build --output-on-failure
 & "$build\utdc_boot.exe" --game $disc --verify
 ```
@@ -194,7 +195,7 @@ The packager writes archives and SHA-256 files under `dist/` or the path passed 
 
 ## Testing
 
-The eight CTest suites cover controls, viewport math, timing, CD audio, Practice setup, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
+The nine CTest suites cover controls, viewport math, timing, CD audio, Practice setup, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
 
 ```bash
 install_dir="/path/to/extracted/package"
@@ -237,10 +238,10 @@ RECOMPLAUNCHER_DATA="$base/music" "$app" --game "$disc" --quick --60fps \
 PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.py "$disc" "$base/play.wav"
 ```
 
-The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match and Auto Aim tests. The latter needs a fresh profile for each pair of runs.
+The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim and soak tests. Auto Aim needs a fresh profile for each pair of runs. The soak test plays match after match on the maps you name, with a random pad and a 1 MB stack on Linux, and fails if a match reaches code that was not translated.
 
 ```bash
-for probe in devices auto_aim end_match two_players; do
+for probe in devices auto_aim end_match two_players soak; do
   cmake -G Ninja -S . -B ".local/$probe" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PROJECT_UnrealDC_INCLUDE="$PWD/tests/$probe.cmake"
   cmake --build ".local/$probe" --target utdc_boot -j 8
@@ -272,6 +273,9 @@ run_utdc_split reference --4-3 --resolution 720 --screenshot-at "$frames" --max-
 run_utdc_split wide --wide --resolution 720 --screenshot-at "$frames" --max-frames 3100
 run_utdc_split uhd --wide --resolution 2160 --screenshot-at 2150,2340,2450,2650,2810,2940 --max-frames 3040
 python3 tools/test_split.py "$base/reference" "$base/wide" --uhd "$base/uhd"
+python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --frames 100000
+python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --rate unlocked --seed 2 \
+  "dm-Curse-dc?numbots=7?dif=7?sl=15?tl=0" "ctf-Face-dc?game=botpack.ctfgame?numbots=7?dif=5?sl=0?tl=3"
 ```
 
 </details>
