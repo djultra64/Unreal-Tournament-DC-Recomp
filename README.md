@@ -153,7 +153,7 @@ build=.local/build-linux
 cmake -G Ninja -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build "$build" --target utdc_boot utdc_controls_test utdc_viewport_test \
   utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test \
-  utdc_typography_test utdc_bindings_test utdc_crash_test -j 8
+  utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir "$build" --output-on-failure
 "$build/utdc_boot" --game "$disc" --verify
 ```
@@ -170,7 +170,7 @@ $disc = 'D:\Games\UT.chd'
 $build = '.local\build-windows'
 python tools/prepare_game.py $disc
 cmake -G Ninja -S . -B $build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$ucrt\python.exe"
-cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_crash_test -j 8
+cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir $build --output-on-failure
 & "$build\utdc_boot.exe" --game $disc --verify
 ```
@@ -195,7 +195,7 @@ The packager writes archives and SHA-256 files under `dist/` or the path passed 
 
 ## Testing
 
-The ten CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
+The eleven CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, the interpreter fallback, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
 
 ```bash
 install_dir="/path/to/extracted/package"
