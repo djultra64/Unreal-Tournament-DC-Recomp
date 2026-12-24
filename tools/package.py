@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PREFIX = "Unreal-Tournament-DC-Recomp-v0.5.1-"
+PREFIX = "Unreal-Tournament-DC-Recomp-v0.6.0-"
 LINUX_LIBS = ["libSDL3.so.0", "libstdc++.so.6", "libgcc_s.so.1"]
 WIN_LIBS = ["SDL3.dll", "libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libiconv-2.dll"]
 

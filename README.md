@@ -2,13 +2,13 @@
 
 ![Unreal Tournament DC Recomp gameplay](https://raw.githubusercontent.com/djultra64/Unreal-Tournament-DC-Recomp/05e584169e2efe65de52282f5a6ee23ee4ed045f/docs/screenshot.png)
 
-**v0.5.1 Beta** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
+**v0.6.0** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
 
 Play the Dreamcast edition of Unreal Tournament on PC with a wider field of view, modern controls and local split-screen. The port uses [dreamcomp](https://github.com/danielgomesvieira2000/dreamcomp) to recompile the Dreamcast executable and Vulkan to draw each frame. Change settings from the game's own **Options** menu.
 
 <a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-[Get the beta](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.5.1) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#beta-coverage-and-known-limits) · [Build](#build-from-source)
+[Download](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.6.0) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#coverage-and-known-limits) · [Build](#build-from-source)
 
 > **Bring your own disc.** You need a dump of the US Dreamcast release **T15125N, NTSC-U, V1.000**. Use a CHD or a GDI with all of its track files. Keep it accessible while playing. The port verifies the executable on the disc and streams the maps, textures and music from it.
 
@@ -22,7 +22,7 @@ Use a 64-bit PC with a Vulkan 1.1 graphics driver. Pick **one** package for your
 | Linux with glibc 2.38 or later | `Linux-x64.tar.gz` | Extract the archive and run `./AppRun` from its directory. |
 | Linux with glibc 2.38 or later | `Linux-x64.AppImage` | Grant execute permission and run the AppImage. If mounting fails, use the tar archive. |
 
-The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.5.1-`. The GitHub source archives are for building the port.
+The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.6.0-`. The GitHub source archives are for building the port.
 
 **Standalone.** Open the game, select your disc image and leave the drive mounted. You can also pass the path with `--game`. To update, close the game, back up your data and extract the new build into a fresh folder.
 
@@ -123,9 +123,9 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - **A match freezes or crashes.** Save `logs/latest.log` before you start the game again. The next start moves it to `logs/previous-1.log`. Copy its first line, the last three `running:` lines and, after a crash, the `crash:`, `guest:` and `map:` lines into your report. They hold the version, the map, the position in the game code and the frame rate setting. Player names, network addresses and paths are left out. Say whether you played Tournament or Practice, for how long and with how many bots. Keep any `.dmp` files private.
 - **A map flickers or input stops.** Include the build, OS, GPU, driver, map, mode, local players, bot count, controls, video settings and steps to reproduce. Review `logs/latest.log` for private paths before sharing it. Keep disc files, memory dumps and saves private.
 
-## Beta coverage and known limits
+## Coverage and known limits
 
-- This build targets the US Dreamcast disc. Other regions, the original PC game's files and online services are outside this beta's tested scope.
+- This build targets the US Dreamcast disc. Other regions, the original PC game's files and online services are outside the tested scope of this release.
 - Two-player local play requires two controllers. Keyboard plus a single controller cannot fill both ports. Three- and four-player layouts still need validation.
 - Tests cover virtual SDL devices, long pauses, returning from Deathmatch, menu transitions and separate 4:3 and 16:9 views. Slope Look was tested on Babylon and Deck16, Center View on Babylon. The graphics work included passes through all 14 Capture the Flag maps, with extra checks near the bases on Face and Face2. Routes, effects and driver combinations remain open to further testing.
 - Native Windows graphics, high-refresh displays and physical controller combinations need broader testing before 1.0. Tested routes run without dreamcomp's fallback interpreter, which still covers any SH-4 code that translation misses.
