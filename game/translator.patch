@@ -1,0 +1,125 @@
+--- a/discover.cpp
++++ b/discover.cpp
+@@ -227,6 +227,21 @@
+                     }
+                     case Op::JMP:
+                     case Op::BRAF: {
++                        // `mov.w #disp,Rn ; braf Rn` is a BRA with a longer reach.
++                        std::uint32_t disp;
++                        if (ins.op == Op::BRAF && constant_in(block_start, pc, ins.m, disp) &&
++                            in_image(pc + 4 + disp)) {
++                            const std::uint32_t t = pc + 4 + disp;
++                            if (foreign_target(entry, origin, t))
++                                tail_jumps.push_back(t);
++                            else {
++                                work.push_back(t);
++                                block_starts.insert(t);
++                                preds[t].insert(block_start);
++                            }
++                            stop = true;
++                            break;
++                        }
+                         SwitchTable sw;
+                         const std::uint32_t img_lo = img_.base;
+                         const std::uint32_t img_hi =
+@@ -404,7 +419,10 @@
+         for (std::uint32_t a = lo; a + 4 <= hi; a += 4) {
+             if (code_.count(a) || code_.count(a + 2))
+                 continue;  // inside code, not a pool word
+-            const std::uint32_t v = normalise(img_.read32(a));
++            // The game only stores pointers in the segment it is linked at. The same
++            // address under another alias is a pair of opcodes or unwind data, and
++            // taking it for a function start cuts the real function there.
++            const std::uint32_t v = img_.read32(a);
+             if (v < lo || v >= hi || (v & 1))
+                 continue;
+             ++pointer_candidates_;
+--- a/switch.cpp
++++ b/switch.cpp
+@@ -1,4 +1,7 @@
+ #include "dream/translator/analysis/switch.h"
++#include "dream/translator/analysis/constprop.h"
++
++#include <algorithm>
+ 
+ namespace dream::translator {
+ 
+@@ -102,9 +105,23 @@
+                     SwitchTable& out, unsigned max_entries) {
+     if (jump.op != Op::BRAF && jump.op != Op::JMP)
+         return false;
++    // SHC reaches a label beyond BRA's 4 KB with `mov.w #disp,Rn ; braf Rn`: a
++    // plain branch, and often the back edge of a renderer loop.
++    if (jump.op == Op::BRAF) {
++        if (const auto disp = constant_at(img, block_start, jump_pc, jump.m, false)) {
++            const std::uint32_t t = jump_pc + 4 + *disp;
++            out = {};
++            out.table = jump_pc + 4;
++            out.relative_to_pc = true;
++            if (t >= range_lo && t < range_hi && !(t & 1))
++                out.targets.push_back(t);
++            return !out.targets.empty();
++        }
++    }
+     unsigned jreg = jump.m;
+     std::uint32_t p = jump_pc;
+     bool table_relative = false;
++    bool zero_extended = false;
+     unsigned base_reg_for_add = 16;
+     // Walk back to the definition of the jump register.
+     Instr def{};
+@@ -127,6 +144,11 @@
+             found = true;
+             break;
+         }
++        if (i.op == Op::EXTU_B || i.op == Op::EXTU_W) {  // offsets above 127 bytes
++            zero_extended = true;
++            jreg = i.m;
++            continue;
++        }
+         if (i.op == Op::MOV) {  // copied from another register: follow it
+             jreg = i.m;
+             continue;
+@@ -222,8 +244,14 @@
+     out.relative_to_table = table_relative;
+     out.targets.clear();
+ 
++    // An offset table sits between its BRAF and the first case, so it ends at the
++    // lowest label above it. A case outside this function is still an entry.
++    const std::uint32_t img_hi = img.base + static_cast<std::uint32_t>(img.bytes.size());
++    std::uint32_t first_case = img_hi;
+     for (unsigned k = 0; k < max_entries; ++k) {
+         const std::uint32_t ea = base + k * out.entry_size;
++        if (out.relative_to_pc && ea >= first_case)
++            break;
+         if (!img.contains(ea, out.entry_size))
+             break;
+         std::int32_t entry;
+@@ -233,6 +261,8 @@
+             entry = static_cast<std::int16_t>(img.read16(ea));
+         else
+             entry = static_cast<std::int8_t>(img.bytes[ea - img.base]);
++        if (zero_extended && out.entry_size < 4)
++            entry &= out.entry_size == 1 ? 0xFF : 0xFFFF;
+         std::uint32_t target;
+         if (out.relative_to_pc)
+             target = jump_pc + 4 + static_cast<std::uint32_t>(entry);
+@@ -240,12 +270,16 @@
+             target = base + static_cast<std::uint32_t>(entry);
+         else
+             target = static_cast<std::uint32_t>(entry);
+-        if (target < range_lo || target >= range_hi || (target & 1))
++        const bool local = target >= range_lo && target < range_hi;
++        if ((target & 1) || (!local && (!out.relative_to_pc || target < img.base || target >= img_hi)))
+             break;
+         // A table entry that lands on the table itself is a data word, not a target.
+         if (target >= base && target < base + (k + 1) * out.entry_size)
+             break;
+-        out.targets.push_back(target);
++        if (target > base)
++            first_case = std::min(first_case, target);
++        if (local)
++            out.targets.push_back(target);
+     }
+     return !out.targets.empty();
+ }

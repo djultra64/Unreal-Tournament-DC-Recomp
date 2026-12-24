@@ -101,7 +101,7 @@ RecompLauncher supplies `RECOMPLAUNCHER_DATA`. Standalone installations use `%AP
 | `user/player1.vmu` | Dreamcast memory card |
 | `user/controls-v2.txt` | PC bindings, stick selection, sensitivity, dead zone and Slope Look for the mouse. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key. If you leave an older action unassigned, v0.5 uses a free default for it. Saving in v0.5 drops the new rows |
 | `user/bindings.txt` | Legacy control profile, if present |
-| `logs/` | Latest report and three earlier runs |
+| `logs/` | Latest report and three earlier runs, with a progress line every five seconds |
 | `captures/` | PPM screenshots and diagnostic captures |
 | `cache/` | Local Vulkan cache |
 
@@ -120,6 +120,7 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - **Disc check fails.** Run `--verify` first. A matching disc prints `T15125N OK` without opening a window. Exit code 3 indicates a revision mismatch. For code 2 check the path, permissions, settings and Vulkan driver.
 - **Quick start stops in a menu.** It automates the original Practice menu. An existing profile may change the sequence. Launch with `--menu` and choose Practice manually.
 - **Settings prevent startup.** Close the game and rename `utdc.toml` to keep a backup. Leave the VMU in place. Try `--windowed --resolution 720 --frame-rate 60 --vsync`.
+- **A match freezes or crashes.** Save `logs/latest.log` before you start the game again. The next start moves it to `logs/previous-1.log`. Copy its first line, the last three `running:` lines and, after a crash, the `crash:`, `guest:` and `map:` lines into your report. They hold the version, the map, the position in the game code and the frame rate setting. Player names, network addresses and paths are left out. Say whether you played Tournament or Practice, for how long and with how many bots. Keep any `.dmp` files private.
 - **A map flickers or input stops.** Include the build, OS, GPU, driver, map, mode, local players, bot count, controls, video settings and steps to reproduce. Review `logs/latest.log` for private paths before sharing it. Keep disc files, memory dumps and saves private.
 
 ## Beta coverage and known limits
@@ -127,7 +128,7 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - This build targets the US Dreamcast disc. Other regions, the original PC game's files and online services are outside this beta's tested scope.
 - Two-player local play requires two controllers. Keyboard plus a single controller cannot fill both ports. Three- and four-player layouts still need validation.
 - Tests cover virtual SDL devices, long pauses, returning from Deathmatch, menu transitions and separate 4:3 and 16:9 views. Slope Look was tested on Babylon and Deck16, Center View on Babylon. The graphics work included passes through all 14 Capture the Flag maps, with extra checks near the bases on Face and Face2. Routes, effects and driver combinations remain open to further testing.
-- Native Windows graphics, high-refresh displays and physical controller combinations need broader testing before 1.0. Some SH-4 paths still use dreamcomp's fallback interpreter.
+- Native Windows graphics, high-refresh displays and physical controller combinations need broader testing before 1.0. Tested routes run without dreamcomp's fallback interpreter, which still covers any SH-4 code that translation misses.
 
 ## Build from source
 
@@ -143,7 +144,7 @@ git -C .local/dreamcomp checkout --detach 2f7b7c333e1600ba70c506b86ae1789edf8d54
 git -C .local/dreamcomp submodule update --init --recursive
 ```
 
-The preparation tool extracts only `UTDC.BIN` to `.local/disc-files/`. Both it and CMake check SHA-256 against the US revision. CMake patches private copies of the runtime sources and divides the translation into 48 units plus relocation units. Keep the generated directory private. The executable still checks the disc at runtime.
+The preparation tool extracts only `UTDC.BIN` to `.local/disc-files/`. Both it and CMake check SHA-256 against the US revision. CMake patches private copies of the translator and runtime sources and divides the translation into 48 units plus relocation units. Keep the generated directory private. The executable still checks the disc at runtime.
 
 ### 2. Compile and run unit tests
 
@@ -157,7 +158,7 @@ build=.local/build-linux
 cmake -G Ninja -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build "$build" --target utdc_boot utdc_controls_test utdc_viewport_test \
   utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test \
-  utdc_typography_test utdc_bindings_test -j 8
+  utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir "$build" --output-on-failure
 "$build/utdc_boot" --game "$disc" --verify
 ```
@@ -174,7 +175,7 @@ $disc = 'D:\Games\UT.chd'
 $build = '.local\build-windows'
 python tools/prepare_game.py $disc
 cmake -G Ninja -S . -B $build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$ucrt\python.exe"
-cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test -j 8
+cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir $build --output-on-failure
 & "$build\utdc_boot.exe" --game $disc --verify
 ```
@@ -199,7 +200,7 @@ The packager writes archives and SHA-256 files under `dist/` or the path passed 
 
 ## Testing
 
-The eight CTest suites cover controls, viewport math, timing, CD audio, Practice setup, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
+The eleven CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, the interpreter fallback, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
 
 ```bash
 install_dir="/path/to/extracted/package"
@@ -217,6 +218,12 @@ python3 tools/test_controls.py "$base/sticks.log"
 ```
 
 Omit `--window` from the package test for a headless manifest and disc check. The other tests render the game. The input test expects a free first controller port.
+
+The soak test looks for the kind of fault that takes minutes of play to end a match. It limits the stack on Linux to 1 MB, reads the progress lines of the session log and fails if any game code ran without a translation or if a map was never played. With `--tournament` it climbs from the original menus to Curse on the Deathmatch ladder with a fresh card, and holds the sticks still through `--test-neutral` while the player fires and respawns. The other form needs the `soak` fixture described below.
+
+```bash
+python3 tools/test_soak.py "$app" "$disc" --tournament
+```
 
 <details>
 <summary>Graphics, clock, audio and multiplayer regression tests</summary>
@@ -242,10 +249,10 @@ RECOMPLAUNCHER_DATA="$base/music" "$app" --game "$disc" --quick --60fps \
 PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.py "$disc" "$base/play.wav"
 ```
 
-The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim, weapon key and Slope Look tests. Auto Aim needs a fresh profile for each pair of runs. The weapon key test ends with `Weapon keys: passed` and the Slope Look test with `Slope Look: off passed at 60`.
+The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim, weapon key, Slope Look and soak tests. Auto Aim needs a fresh profile for each pair of runs. The weapon key test ends with `Weapon keys: passed` and the Slope Look test with `Slope Look: off passed at 60`. The soak fixture plays match after match on the maps you name with a random pad.
 
 ```bash
-for probe in devices auto_aim end_match two_players weapon_keys slope_look; do
+for probe in devices auto_aim end_match two_players weapon_keys slope_look soak; do
   cmake -G Ninja -S . -B ".local/$probe" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PROJECT_UnrealDC_INCLUDE="$PWD/tests/$probe.cmake"
   cmake --build ".local/$probe" --target utdc_boot -j 8
@@ -289,6 +296,9 @@ run_utdc_split reference --4-3 --resolution 720 --screenshot-at "$frames" --max-
 run_utdc_split wide --wide --resolution 720 --screenshot-at "$frames" --max-frames 3100
 run_utdc_split uhd --wide --resolution 2160 --screenshot-at 2150,2340,2450,2650,2810,2940 --max-frames 3040
 python3 tools/test_split.py "$base/reference" "$base/wide" --uhd "$base/uhd"
+python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --frames 100000
+python3 tools/test_soak.py .local/soak/utdc_boot "$disc" --rate unlocked --seed 2 --frames 60000 \
+  "dm-Codex-dc?numbots=5?dif=5?sl=0?tl=1" "ctf-Face-dc?game=botpack.ctfgame?numbots=7?dif=5?sl=0?tl=1"
 ```
 
 </details>

@@ -18,12 +18,21 @@ entry = 0x8C010000
 0x8C13FDE0 = "projection_tangent@exit"
 0x8C1ACAE4 = "wait_for_buffer@entry"
 
-# Frequent indirect targets from a Babylon trace with three bots.
+# Real entry points only. The first row is reached through pointers that
+# discovery does not find. In the second, a word of the unwind data matches an
+# address inside each function and would split it. A seed inside a function does
+# the same damage: loops that span the pieces nest on the host stack until the
+# process dies. The rest are virtual methods and callbacks that discovery takes
+# for data, as they run for over 200 instructions without a return or a jump.
 [functions]
 extra = [
-    0x8C05CDC0, 0x8C05FE9C, 0x8C063638, 0x8C0B671C, 0x8C0BAFC0,
-    0x8C0FDA20, 0x8C0FDB0A, 0x8C10181C, 0x8C121574, 0x8C1215D0,
-    0x8C12C500, 0x8C13A0A0, 0x8C13AA52, 0x8C193B20, 0x8C1F08BA
+    0x8C05CDC0, 0x8C0BAFC0, 0x8C0FDA20, 0x8C193B20,
+    0x8C070740, 0x8C0720C0, 0x8C0C1460, 0x8C0DFCC0, 0x8C117E00,
+    0x8C0661C0, 0x8C06D9E0, 0x8C089480, 0x8C09E1C0, 0x8C09ECA0,
+    0x8C0A20A0, 0x8C0A5920, 0x8C0B2760, 0x8C0B69C0, 0x8C0BC720,
+    0x8C0BFDE0, 0x8C0C33C0, 0x8C0D7840, 0x8C0DCA80, 0x8C0E2F80,
+    0x8C0E47E0, 0x8C15C160, 0x8C1770E0, 0x8C17F320, 0x8C180FE0,
+    0x8C1822A0, 0x8C184040, 0x8C1A55E0, 0x8C1E6F60
 ]
 
 [[relocations]]

@@ -1,0 +1,64 @@
+--- a/interpreter.cpp
++++ b/interpreter.cpp
+@@ -5,6 +5,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ 
++#include "dream/runtime/hle/bios.h"
+ #include "dream/runtime/sh4/abi.h"
+ #include "dream/runtime/sh4/ops.h"
+ #include "dream/translator/sh4/decoder.h"
+@@ -870,6 +871,16 @@
+             return true;
+         }
+     };
++    // Calls interpreted here that have not returned yet. With none left, a return
++    // to anywhere but return_to or a jump into translated code belongs to a caller
++    // whose frames may still be on the host stack. Going on from here would leave
++    // them there and add one more run each time a guest loop comes past, until the
++    // stack overflows. Drop them instead, as emitted code does.
++    unsigned depth = 0;
++    const auto leave = [&](std::uint32_t t) {
++        if (!depth && opt.call_translated && !opt.catch_nonlocal)
++            sh4::nonlocal_return(c, m, t);
++    };
+     for (;;) {
+         if (opt.max_instructions && st.instructions >= opt.max_instructions)
+             return Stop::StepLimit;
+@@ -983,6 +994,9 @@
+                     if (sh4::GuestFn fn = sh4::find_function(t, &m)) {
+                         // Tail call into translated code: it returns to its PR, which is where the
+                         // interpreted function would have returned to.
++                        // A BIOS hook has no code to resume at and never comes back here.
++                        if (t < hle::Bios::kHookSystem || t > hle::Bios::kHookGd2)
++                            leave(t);
+                         ++st.native_calls;
+                         c.pc = t;
+                         if (native(fn)) {
+@@ -991,6 +1005,9 @@
+                         }
+                         if (c.pr == return_to)
+                             return Stop::Returned;
++                        leave(c.pr);
++                        if (depth)
++                            --depth;
+                         c.pc = c.pr;
+                         mc.poll();
+                         break;
+@@ -1012,12 +1029,16 @@
+                         break;
+                     }
+                 }
++                ++depth;
+                 c.pc = t;  // interpret the callee; its RTS comes back through PR
+                 break;
+             case Flow::Ret:
+                 sh4::trace_return(c, m, pc);
+                 if (t == return_to)
+                     return Stop::Returned;
++                leave(t);
++                if (depth)
++                    --depth;
+                 c.pc = t;
+                 mc.poll();
+                 break;

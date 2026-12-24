@@ -6,8 +6,19 @@
 #include <cstdint>
 #include <cstdio>
 
+namespace dream {
+class Memory;
+namespace sh4 { struct Ctx; }
+}
+
 namespace utdc {
 void set_wide(bool enabled);
+// Start the session log and leave the reason of a crash in it. Call this on the
+// game's thread: a stack overflow there needs a stack to report from.
+void watch_crashes(const char* path, const dream::sh4::Ctx& c, dream::Memory& m);
+void log_crash(const char* reason);
+// Called on every vblank, writes every five seconds of device time.
+void log_progress(std::uint64_t frame, std::uint64_t cycles, std::uint64_t renders);
 inline unsigned renderHeight = 0;
 inline bool fast = false;
 inline bool unlocked = false;

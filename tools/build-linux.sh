@@ -12,7 +12,7 @@ cp -p .local/disc-files/UTDC.BIN "$cache/src/.local/disc-files/"
 cd "$cache"
 flatpak run --filesystem="$cache" --command=sh org.freedesktop.Sdk//25.08 -ec '
   cmake -G Ninja -S src -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-  cmake --build build --target utdc_boot utdc_selector_test utdc_typography_test utdc_bindings_test utdc_cdda_test utdc_practice_test utdc_controls_test utdc_viewport_test utdc_timing_test -j "$1"
+  cmake --build build --target utdc_boot utdc_selector_test utdc_typography_test utdc_bindings_test utdc_cdda_test utdc_practice_test utdc_interpreter_test utdc_crash_test utdc_controls_test utdc_viewport_test utdc_timing_test -j "$1"
   ctest --test-dir build --output-on-failure
 ' sh "${UTDC_JOBS:-8}"
 printf 'Linux executable: %s/build/utdc_boot\n' "$cache"
