@@ -96,7 +96,7 @@ RecompLauncher supplies `RECOMPLAUNCHER_DATA`. Standalone installations use `%AP
 | `user/player1.vmu` | Dreamcast memory card |
 | `user/controls-v2.txt` | PC bindings, stick selection, sensitivity and dead zone |
 | `user/bindings.txt` | Legacy control profile, if present |
-| `logs/` | Latest report and three earlier runs |
+| `logs/` | Latest report and three earlier runs, with a progress line every five seconds |
 | `captures/` | PPM screenshots and diagnostic captures |
 | `cache/` | Local Vulkan cache |
 
@@ -115,7 +115,7 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - **Disc check fails.** Run `--verify` first. A matching disc prints `T15125N OK` without opening a window. Exit code 3 indicates a revision mismatch. For code 2 check the path, permissions, settings and Vulkan driver.
 - **Quick start stops in a menu.** It automates the original Practice menu. An existing profile may change the sequence. Launch with `--menu` and choose Practice manually.
 - **Settings prevent startup.** Close the game and rename `utdc.toml` to keep a backup. Leave the VMU in place. Try `--windowed --resolution 720 --frame-rate 60 --vsync`.
-- **The game closes on its own.** `logs/latest.log` then starts with the version, a `crash:` line, the position in the game code and the map. It leaves out player names and network addresses. Copy those four lines into your report. The next start moves the file to `logs/previous-1.log`.
+- **A match freezes or crashes.** Save `logs/latest.log` before you start the game again. The next start moves it to `logs/previous-1.log`. Copy its first line, the last three `running:` lines and, after a crash, the `crash:`, `guest:` and `map:` lines into your report. They hold the version, the map, the position in the game code and the frame rate setting. Player names, network addresses and paths are left out. Say whether you played Tournament or Practice, for how long and with how many bots. Keep any `.dmp` files private.
 - **A map flickers or input stops.** Include the build, OS, GPU, driver, map, mode, local players, bot count, controls, video settings and steps to reproduce. Review `logs/latest.log` for private paths before sharing it. Keep disc files, memory dumps and saves private.
 
 ## Beta coverage and known limits
@@ -123,7 +123,7 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - This build targets the US Dreamcast disc. Other regions, the original PC game's files and online services are outside this beta's tested scope.
 - Two-player local play requires two controllers. Keyboard plus a single controller cannot fill both ports. Three- and four-player layouts still need validation.
 - Tests cover virtual SDL devices, long pauses, returning from Deathmatch, menu transitions and separate 4:3 and 16:9 views. The graphics work included passes through all 14 Capture the Flag maps, with extra checks near the bases on Face and Face2. Routes, effects and driver combinations remain open to further testing.
-- Native Windows graphics, high-refresh displays and physical controller combinations need broader testing before 1.0. Some SH-4 paths still use dreamcomp's fallback interpreter.
+- Native Windows graphics, high-refresh displays and physical controller combinations need broader testing before 1.0. Tested routes run without dreamcomp's fallback interpreter, which still covers any SH-4 code that translation misses.
 
 ## Build from source
 
@@ -214,6 +214,12 @@ python3 tools/test_controls.py "$base/sticks.log"
 
 Omit `--window` from the package test for a headless manifest and disc check. The other tests render the game. The input test expects a free first controller port.
 
+The soak test looks for the kind of fault that takes minutes of play to end a match. It limits the stack on Linux to 1 MB, reads the progress lines of the session log and fails if any game code ran without a translation. With `--tournament` it climbs from the original menus to Curse on the Deathmatch ladder with a fresh card, and holds the sticks still through `--test-neutral` while the player fires and respawns. The other form needs the `soak` fixture described below.
+
+```bash
+python3 tools/test_soak.py "$app" "$disc" --tournament
+```
+
 <details>
 <summary>Graphics, clock, audio and multiplayer regression tests</summary>
 
@@ -238,7 +244,7 @@ RECOMPLAUNCHER_DATA="$base/music" "$app" --game "$disc" --quick --60fps \
 PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.py "$disc" "$base/play.wav"
 ```
 
-The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim and soak tests. Auto Aim needs a fresh profile for each pair of runs. The soak test plays match after match on the maps you name, with a random pad and a 1 MB stack on Linux, and fails if a match reaches code that was not translated.
+The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim and soak tests. Auto Aim needs a fresh profile for each pair of runs. The soak fixture plays match after match on the maps you name with a random pad.
 
 ```bash
 for probe in devices auto_aim end_match two_players soak; do

@@ -193,7 +193,7 @@ public:
     PcInput pc;
     bool custom = false, was_paused = false, release_script = false;
     std::uint16_t scripted = 0xffff;
-    bool enabled = true, invert_y = false, test = false;
+    bool enabled = true, invert_y = false, test = false, neutral = false;
     std::uint64_t frame = 0;
     unsigned samples = 0, simultaneous = 0;
     unsigned updates = 0;
@@ -242,8 +242,10 @@ public:
             if (arg == "--dual-stick") enabled = true;
             else if (arg == "--classic-pad") enabled = false;
             else if (arg == "--invert-y") invert_y = true;
-            else if (arg == "--test-sticks") test = true;
-            else return false;
+            else if (arg == "--test-sticks" || arg == "--test-neutral") {
+                test = true;
+                neutral = arg == "--test-neutral";
+            } else return false;
             return true;
         });
     }
@@ -252,7 +254,8 @@ public:
         std::fputs("  --dual-stick           left move/strafe, right aim (default)\n"
                    "  --classic-pad          keep Dreamcast stick bindings\n"
                    "  --invert-y             reverse vertical look\n"
-                   "  --test-sticks          simulate axes in quick play from frame 1900\n", out);
+                   "  --test-sticks          simulate axes in quick play from frame 1900\n"
+                   "  --test-neutral         the same virtual pad with both sticks centred\n", out);
     }
 
     void on_start(dream::System& sys) override {
@@ -312,6 +315,8 @@ public:
         const auto f = sys.spg.frames();
         if (f == 1900)
             start_cycles = sys.ctx.cycles;
+        if (neutral)
+            return;
         std::array<std::int16_t, 4> values{};
         if (f >= 1950 && f < 2010) values[0] = 24000;
         if (f >= 2010 && f < 2070) values[1] = -21500;
