@@ -89,6 +89,11 @@ set_source_files_properties(game/crash.cpp PROPERTIES COMPILE_DEFINITIONS UTDC_V
 if(UNIX AND NOT APPLE)
   set_target_properties(utdc_boot PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/lib")
 elseif(WIN32)
+  # The guest's calls nest on the host stack. MinGW reserves 2 MB per thread, a
+  # quarter of what Linux gives the game thread. Only pages in use take memory.
+  if(MINGW)
+    target_link_options(utdc_boot PRIVATE "LINKER:--stack,8388608")
+  endif()
   enable_language(RC)
   set_source_files_properties(game/windows.rc PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/game"
