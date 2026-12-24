@@ -19,7 +19,7 @@ class WeaponKeysTest final : public dream::host::Extension {
     dream::Memory* m = nullptr;
     Address pawn = 0;
     unsigned step = 0, waited = 0;
-    bool complete = false;
+    bool complete = false, loading_press = false;
     std::string active, pending, before;
 
     void check(bool value, const char* reason) {
@@ -96,7 +96,15 @@ public:
         std::printf("Weapon keys: passed at %s\n", utdc::currentSettings.fps.c_str());
     }
     void on_vblank(dream::System& sys) override {
-        if (complete || !match_locked() || sys.spg.frames() < 1900) return;
+        if (complete || !match_locked()) return;
+        // A key pressed while Babylon is loading must not reach the next pawn.
+        // Make a leaked command observable even before the player has weapons.
+        if (!loading_press) {
+            loading_press = true;
+            console("open dm-deck16-dc?numbots=0");
+        }
+        if (sys.spg.frames() < 1900) return;
+        if (!step && !waited) restore();
         // The quick boot has a stable local DCViewport.
         constexpr Address view = 0x8ca695e0;
         pawn = m->read32(view + 48);

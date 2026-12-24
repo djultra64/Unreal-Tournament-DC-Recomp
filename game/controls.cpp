@@ -260,6 +260,7 @@ public:
         pc = {};
         for (auto& p : players) {
             p.sticks = {};
+            p.center = {};
             p.center_held = false;
             p.navigation = {};
             p.wait_neutral = true;
@@ -337,6 +338,7 @@ public:
         const auto url = m.read32(travel);
         if (url != previous_url) {
             pc.motion = {};
+            pc.weapon = 0;
             previous_url = url;
         }
         if (frontend_url([&](unsigned i) { return m.read8(travel + i); })) leave();
@@ -391,17 +393,24 @@ public:
     void apply(dream::sh4::Ctx& c, Memory& m) {
         const Address input = c.r[4];
         const float seconds = c.fr[4];
-        if (!frame || !(seconds > 0 && seconds <= 1) || !m.read32(0x8c2584dcu))
+        if (!frame || !in_ram(input) || !(seconds > 0 && seconds <= 1) || !m.read32(0x8c2584dcu))
             return;
         const Address viewport = m.read32(input + 0xea0);
         if (!in_ram(viewport))
             return;
         const Address pawn = m.read32(viewport + 48);
         const unsigned port = m.read16(viewport + 0x100);
-        if (!in_ram(pawn) || port >= players.size())
+        // PlayerPawn.Player must point back to this viewport, including after travel.
+        if (!in_ram(pawn) || port >= players.size() || m.read32(pawn + 0x458) != viewport)
             return;
         auto& player = players[port];
         auto& p = player.properties;
+        // The route locks before the first ReadInput. Never replay a command
+        // from a loading screen or a previous pawn on the newly attached one.
+        if (player.pawn != pawn) {
+            if (!port) pc.weapon = 0;
+            player.center = {};
+        }
         const auto type = m.read32(pawn + 36);
         if (type != p.pawn_class)
             p.resolve(m, type, test);
@@ -417,12 +426,12 @@ public:
         }
         if (!port)
             utdc::note_game_input();
+        if (!p.ready()) return;
         if (const int slot = !port && keyboard() ? std::exchange(pc.weapon, 0) : 0)
             WeaponCommands::select(c, m, viewport, slot);
         // On NTSC-U, PlayerPawn.SetAutoAim(B) sets bReducedVis = !B.
         // The frontend saves Auto Aim per DCViewport but the new map's
         // pawn can lose it. Mirror it per player, keeping mouse aim manual.
-        if (!p.ready()) return;
         if (p.aim_flags && p.disable_aim_mask) {
             const auto setting = m.read8(viewport + 0x102);
             const auto flags = m.read32(pawn + p.aim_flags);
