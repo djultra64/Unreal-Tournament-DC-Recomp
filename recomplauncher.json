@@ -14,7 +14,8 @@
   ],
   "start": {
     "program": ["UnrealDC.exe", "AppRun"],
-    "args": ["--game", "{input:game}"]
+    "args": ["--game", "{input:game}"],
+    "opens": "game"
   },
   "prepare": {
     "program": ["UnrealDC.exe", "AppRun"],

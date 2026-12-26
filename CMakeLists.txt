@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(UnrealDC VERSION 0.6.0 LANGUAGES C CXX)
+project(UnrealDC VERSION 0.6.1 LANGUAGES C CXX)
 
 set(DREAMCOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.local/dreamcomp" CACHE PATH "dreamcomp checkout")
 set(DREAM_BUILD_TESTS OFF CACHE BOOL "")

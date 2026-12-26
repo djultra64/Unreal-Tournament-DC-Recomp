@@ -31,6 +31,7 @@ def test(install, disc, schema, window):
                    if (install / name).is_file())
     require(program.name == ("UnrealDC.exe" if os.name == "nt" else "AppRun"), "wrong OS")
     require(manifest["start"]["args"] == ["--game", "{input:game}"], "wrong start arguments")
+    require(manifest["start"].get("opens") == "game", "missing Straight to Game support")
     prepare = manifest["prepare"]
     prepare_program = next((install / name for name in prepare["program"]
                             if (install / name).is_file()), None)
@@ -125,6 +126,8 @@ def test(install, disc, schema, window):
             require((data / "logs/previous-1.log").exists(), "no previous log")
             require((data / "captures/screenshot-001.ppm").exists() and
                     hashlib.sha256(first.read_bytes()).digest() == original, "previous capture lost")
+            # Launch from Desktop with the same disc and profile used in Big Picture.
+            env["RECOMPLAUNCHER_MODE"] = "desktop"
             text = launch("--wide", "--resolution", "720", "--frame-rate", "original",
                           "--dual-stick", "--normal-y", "--menu", "--no-vsync", "--bots", "default", "--normal-progress")
             require("UTDC: 720p 16:9 fps=original dual normal-y windowed" in text and
