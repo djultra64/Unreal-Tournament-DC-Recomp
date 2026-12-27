@@ -11,6 +11,47 @@ static void check(bool condition, const char* message) {
     }
 }
 
+// A fast renderer presents to a 120 Hz TV through a slower, adjustable limiter.
+// Include the port's own wait: feeding it back as a cost would make a limit
+// stick even after the player removes it.
+static void frame_limit(double refresh) {
+    using namespace utdc;
+    constexpr unsigned base = 6355, lines = 525;
+    Presentation display;
+    display.hz = refresh;
+    scanCycles = 0;
+    double wall = 0, guest = 0, last = 0;
+    for (double limit : {120., 75., 60., 40., 30., 90., 120.}) {
+        double start = 0, device = 0;
+        int shown = 0;
+        for (int i = 0; i < 720; ++i) {
+            if (i == 120) {
+                start = wall;
+                device = guest;
+            }
+            const double step = static_cast<double>(scanCycles ? scanCycles : base) * lines / 200e6;
+            guest += step;
+            constexpr double work = .003;
+            wall += work;
+            const double idle = std::max(0., guest - wall);
+            wall += idle;
+            if (display.due(step, wall - guest)) {
+                wall = std::max(wall, last + 1 / limit);
+                display.observe(wall - last, idle);
+                last = wall;
+                if (i >= 120) ++shown;
+            }
+            note_game_input();
+            update_video_period(base, lines, work, display.rate());
+        }
+        const double fps = shown / (wall - start);
+        check(std::abs((guest - device) / (wall - start) - 1.) < .005,
+              "game clock lost time under a frame limiter");
+        check(std::abs(fps - limit) < limit * .015, "did not track a change in frame limit");
+    }
+    check(std::abs(wall - guest) < .1, "excessive clock drift across limit changes");
+}
+
 int main() {
     using namespace utdc;
     constexpr unsigned base = 6355, lines = 525;
@@ -74,6 +115,8 @@ int main() {
     for (int i = 0; i < 10; ++i)
         update_video_period(base, lines, 0.004);
     check(scanCycles == 0, "menu did not return to original scan-out");
+    frame_limit(120.);
+    frame_limit(0.);
     for (unsigned ratio : {1u, 3u, 7u}) {
         cpuDivider = ratio;
         fraction = 0;

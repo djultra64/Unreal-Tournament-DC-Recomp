@@ -5,8 +5,18 @@ from pathlib import Path
 import re
 
 
-def read(path):
+def read(path, *, realtime=False):
     text = path.read_text(encoding="utf-8", errors="replace")
+    if realtime:
+        # A limiter can slow both the game and the emulated clock equally.
+        # Compare the cycle count with elapsed wall time, including startup.
+        guest = re.search(r"^guest: ([\d.]+) s ", text, re.M)
+        host = re.search(r"^host: ([\d.]+) s ", text, re.M)
+        if not guest or not host or float(host[1]) <= 0:
+            raise ValueError(f"{path}: missing end-of-run timing")
+        speed = float(guest[1]) / float(host[1])
+        if abs(speed - 1) > .01:
+            raise ValueError(f"{path}: device ran at {speed:.3f}x real time")
     report = re.search(r"P1 since 1900: (\d+) updates ([\d.]+) game seconds, ([\d.]+) device seconds", text)
     if not report or int(report[1]) < 300 or float(report[3]) < 4:
         raise ValueError(f"{path}: run --quick --test-sticks until at least 4 device seconds after 1900")
@@ -27,7 +37,7 @@ if __name__ == "__main__":
     parser.add_argument("--above-200", action="store_true", help="require activity above the old 5 ms floor")
     args = parser.parse_args()
     fixed, normal_max, _ = read(args.reference)
-    unlocked, fastest, below_floor = read(args.unlocked)
+    unlocked, fastest, below_floor = read(args.unlocked, realtime=True)
     if normal_max > 61 or abs(fixed - 1.10) > 0.02:
         parser.error("expected the default Babylon 60 FPS control run")
     if args.above_200 and below_floor < 3:

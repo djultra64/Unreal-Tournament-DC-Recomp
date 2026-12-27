@@ -2,7 +2,7 @@
 
 ![Unreal Tournament DC Recomp gameplay](https://raw.githubusercontent.com/djultra64/Unreal-Tournament-DC-Recomp/05e584169e2efe65de52282f5a6ee23ee4ed045f/docs/screenshot.png)
 
-**v0.6.1** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
+**v0.6.2** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
 
 Play the Dreamcast edition of Unreal Tournament on PC with a wider field of view, modern controls and local split-screen. The port uses [dreamcomp](https://github.com/danielgomesvieira2000/dreamcomp) to recompile the Dreamcast executable and Vulkan to draw each frame. Change settings from the game's own **Options** menu.
 
@@ -10,7 +10,7 @@ This project was created with AI assistance. If that's not your cup of tea, feel
 
 <a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-[Download](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.6.1) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#coverage-and-known-limits) · [Build](#build-from-source)
+[Download](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.6.2) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#coverage-and-known-limits) · [Build](#build-from-source)
 
 > **Bring your own disc.** You need a dump of the US Dreamcast release **T15125N, NTSC-U, V1.000**. Use a CHD or a GDI with all of its track files. Keep it accessible while playing. The port verifies the executable on the disc and streams the maps, textures and music from it.
 
@@ -24,7 +24,7 @@ Use a 64-bit PC with a Vulkan 1.1 graphics driver. Pick **one** package for your
 | Linux with glibc 2.38 or later | `Linux-x64.tar.gz` | Extract the archive and run `./AppRun` from its directory. |
 | Linux with glibc 2.38 or later | `Linux-x64.AppImage` | Grant execute permission and run the AppImage. If mounting fails, use the tar archive. |
 
-The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.6.1-`. The GitHub source archives are for building the port.
+The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.6.2-`. The GitHub source archives are for building the port.
 
 **Standalone.** Open the game, select your disc image and leave the drive mounted. You can also pass the path with `--game`. To update, close the game, back up your data and extract the new build into a fresh folder.
 
@@ -89,7 +89,7 @@ Open **Options → Video & Game** from the main menu or pause. Use left and righ
 
 **Widescreen and 4K.** The port increases the horizontal field of view before Unreal discards off-screen geometry. At 2160p, the view expands from 2880 to 3840 pixels across while preserving vertical framing and proportions. The HUD moves to the edges and the crosshair stays centered. Static loading art uses darkened side margins. Original textures and movies retain their source detail. Menus use the disc's lettering with softer edges, so no font installation is needed.
 
-**Timing and tearing.** Original keeps the Dreamcast's variable cadence. The 60 FPS preset targets a new frame each NTSC interval, about 59.94 Hz. Unlocked adapts the gameplay rate to available rendering time and returns to normal timing in menus. With VSync enabled it targets the display refresh rate. Below 59.9 Hz the port can skip presentations to keep simulation and audio moving. VSync Off requests immediate presentation, which can cause tearing. Desktop compositors may still enforce synchronization. Performance varies by scene and hardware.
+**Timing and tearing.** Original keeps the Dreamcast's variable cadence. The 60 FPS preset targets a new frame each NTSC interval, about 59.94 Hz. Unlocked measures how often frames reach the display system and adapts the game clock to external frame limits. For example, you can keep a 75 FPS limit on a 120 Hz display without slowing down the match. Menus retain their normal timing. Below 59.9 FPS the port can skip presentations to keep simulation and audio moving. VSync Off requests immediate presentation, which can cause tearing. Desktop compositors may still enforce synchronization. Performance varies by scene and hardware.
 
 **Practice and progression.** Practice Bots sets the initial count the next time you open Game Setup. Choose zero to explore alone. Unlock All exposes 37 additional Practice maps on a fresh card and opens all four tournament ladders. Reopen the map list after applying it. Turn it off to use your own progress again. The toggle awards no wins. Playing a tournament or creating a profile can still write to the VMU.
 
@@ -248,6 +248,10 @@ python3 tools/test_viewport.py "$base/narrow/captures/screenshot-000.ppm" \
 run_utdc_case fixed --resolution 720 --60fps --test-sticks --benchmark --max-frames 2650
 run_utdc_case free --resolution 720 --frame-rate unlocked --no-vsync --test-sticks --benchmark --max-frames 5050
 python3 tools/test_clock.py "$base/fixed.log" "$base/free.log"
+# To check an external frame limit, set one below your display's refresh
+# rate (for example, 75 FPS at 120 Hz) and run the same check with VSync.
+run_utdc_case limited --resolution 720 --frame-rate unlocked --vsync --test-sticks --benchmark --max-frames 3270
+python3 tools/test_clock.py "$base/fixed.log" "$base/limited.log"
 RECOMPLAUNCHER_DATA="$base/music" "$app" --game "$disc" --quick --60fps \
   --rtc-seed 1 --volume 0 --rumble 0 --max-frames 2320 --wav "$base/play.wav"
 PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.py "$disc" "$base/play.wav"

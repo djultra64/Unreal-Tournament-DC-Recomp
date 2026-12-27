@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 
@@ -60,12 +61,36 @@ inline void note_game_input() {
         activeFrames = 6;
 }
 
-// The guest still ticks at NTSC speed on a 30/50 Hz TV. Skip only
-// surplus presentations, never input, rendering, audio or simulation.
 struct Presentation {
     double hz = 0;
     double fraction = 0;
-    bool due(double seconds) {
+
+    // The compositor may accept fewer frames than the display advertises.
+    // Measure completed presents, excluding our own pacing sleep so we can
+    // speed up again when the limit changes. Discard an isolated hitch.
+    std::array<double, 6> intervals{};
+    std::size_t next = 0;
+    double period = 0;
+    void observe(double elapsed, double idle) {
+        intervals[next] = std::clamp(elapsed - idle, 0., .1);
+        next = (next + 1) % intervals.size();
+        const auto [lo, hi] = std::minmax_element(intervals.begin(), intervals.end());
+        double sum = 0;
+        for (double t : intervals) sum += t;
+        period = (sum - *lo - *hi) / static_cast<double>(intervals.size() - 2);
+    }
+
+    double rate() const {
+        if (period > 0 && (hz < 1 || period * hz > 1))
+            return 1 / period;
+        return hz;
+    }
+
+    // Keep the guest at least at NTSC speed. For a hidden sub-60 cap, skip a
+    // presentation only after falling a whole frame behind the pacing clock.
+    bool due(double seconds, double late = 0) {
+        if (unlocked && seconds > 0 && period > 1 / 59.9 && late >= 1 / 59.9)
+            return false;
         if (hz < 1 || hz >= 59.9 || seconds <= 0) {
             fraction = 0;
             return true;
