@@ -24,7 +24,7 @@ int main() {
     using namespace utdc;
     using namespace utdc::native;
     using namespace utdc::controls;
-    SDL_Init(SDL_INIT_EVENTS);
+    check(SDL_Init(SDL_INIT_GAMEPAD), "SDL gamepads");
     auto sys = std::make_unique<dream::System>();
     auto& m = sys->memory;
     auto tick = [&] {
@@ -209,6 +209,58 @@ int main() {
     click(252,393);
     check(poll_settings(draft)==SettingsAction::Apply && activeBindings.pad[0]==SDL_GAMEPAD_BUTTON_WEST &&
           activeBindings.deadzone==21, "gamepad bindings and dead zone");
+    // Test the unsaved intensity on the actual SDL device that pressed A.
+    struct Motors { Uint16 low = 0, high = 0; } motors;
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.userdata = &motors;
+    desc.Rumble = [](void* user, Uint16 low, Uint16 high) {
+        *static_cast<Motors*>(user) = {low, high};
+        return true;
+    };
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    auto* pad = SDL_OpenGamepad(id);
+    check(pad, "open virtual rumble controller");
+    button.gbutton.which = id;
+    button.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+    auto go_to_strength = [&] {
+        enter();
+        for (int i=0; i<5; ++i) key(SDLK_UP); // Cancel, Accept, Reset, Test, Strength
+    };
+    go_to_strength();
+    for (int i=0; i<5; ++i) key(SDLK_LEFT);
+    key(SDLK_DOWN);
+    send(button);
+    check(motors.low && motors.high && motors.low <= 32768 && motors.high <= 32768,
+          "test should rumble both motors at half strength before saving");
+    key(SDLK_ESCAPE);
+    check(poll_settings(draft)==SettingsAction::Cancel && !motors.low && !motors.high,
+          "leaving the page should stop the preview");
+    check(activeBindings.rumble == 100, "preview changed saved strength");
+    go_to_strength();
+    for (int i=0; i<12; ++i) key(SDLK_LEFT);
+    key(SDLK_DOWN);
+    send(button);
+    check(!motors.low && !motors.high, "preview ignored zero strength");
+    key(SDLK_UP);
+    key(SDLK_RIGHT);
+    key(SDLK_RIGHT);
+    key(SDLK_RIGHT);
+    click(252,393);
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.rumble == 30,
+          "strength must save in ten percent steps");
+    go_to_strength();
+    key(SDLK_DOWN);
+    key(SDLK_DOWN);
+    send(button);
+    click(252,393);
+    check(poll_settings(draft)==SettingsAction::Apply && activeBindings.rumble == 100,
+          "reset defaults should reset vibration");
+    SDL_CloseGamepad(pad);
+    SDL_DetachVirtualJoystick(id);
     enter();
     m.write32(root+16,0);
     tick();

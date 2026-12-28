@@ -1,7 +1,9 @@
 #include "controls.h"
+#include "rumble.h"
 #include "utdc.h"
 
 #include "settings.h"
+#include "ram.h"
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -29,11 +31,13 @@ using dream::Memory;
 // property lookup in UInput (8c0c9d00) rather than hard-coding pawn addresses.
 // A new map, death or split-screen session can replace a player's pawn.
 bool in_ram(Address address) {
-    return (address & 3) == 0 && address >= 0x8c000000u && address < 0x8cfff000u;
+    return (address & 3) == 0 && address >= 0x8c000000u && address < utdc::ramEnd;
 }
 
-std::string property_name(Memory& m, Address field) {
+using NameBuffer = std::array<char, 24>;
+std::string_view object_name(Memory& m, Address field, NameBuffer& text) {
     // FName lookup, 8c165040. Index is at UObject+32, text at FNameEntry+12.
+    if (!in_ram(field)) return {};
     const Address names = m.read32(0x8c272270u);
     const auto index = m.read32(field + 32);
     if (index >= 65536 || index >= m.read32(0x8c272274u) || !in_ram(names + index * 4))
@@ -41,12 +45,11 @@ std::string property_name(Memory& m, Address field) {
     const auto entry = m.read32(names + index * 4);
     if (!in_ram(entry))
         return {};
-    std::string result;
-    for (unsigned i = 0; i < 24; ++i) {
+    for (unsigned i = 0; i < text.size(); ++i) {
         const auto ch = m.read8(entry + 12 + i);
         if (!ch)
-            return result;
-        result.push_back(static_cast<char>(ch));
+            return {text.data(), i};
+        text[i] = static_cast<char>(ch);
     }
     return {};
 }
@@ -54,7 +57,7 @@ std::string property_name(Memory& m, Address field) {
 struct Properties {
     Address pawn_class = 0;
     std::array<Address, 4> offset{};
-    Address location = 0, rotation = 0;
+    Address location = 0, rotation = 0, owner = 0;
     Address show_menu = 0;
     std::uint32_t menu_mask = 0;
     Address aim_flags = 0;
@@ -79,7 +82,8 @@ struct Properties {
                 const auto off = m.read32(field + 72);
                 if (off < 40 || off > 0xff0 || (off % 4) != 0)
                     continue;
-                const auto name = property_name(m, field);
+                NameBuffer text;
+                const auto name = object_name(m, field, text);
                 if (name == "bShowMenu") {
                     show_menu = off;
                     menu_mask = m.read32(field + 0x5c);  // UBoolProperty::BitMask
@@ -93,10 +97,9 @@ struct Properties {
                     level_mask = m.read32(field + 0x5c);
                 }
                 if (name == "bSnapLevel") center_view = off;  // byte, not a bit
-                if (trace) {
-                    if (name == "Location") location = off;
-                    if (name == "ViewRotation") rotation = off;
-                }
+                if (name == "Owner") owner = off;
+                if (name == "Location") location = off;
+                if (trace && name == "ViewRotation") rotation = off;
                 if (!(m.read32(field + 60) & 4) || m.read32(field + 36) != float_class)
                     continue;
                 for (unsigned key = 0; key < names.size(); ++key)
@@ -161,6 +164,7 @@ struct Player {
     bool menu = false, wait_neutral = false;
     Properties properties;
     Address pawn = 0;
+    rumble::Track motors;
 };
 
 // The guest converts these 10 digital/trigger channels to UT aliases during
@@ -229,7 +233,7 @@ public:
     GuestChannels channels;
     std::uint32_t previous_url = 0;
     PcInput pc;
-    bool custom = false, was_paused = false, release_script = false;
+    bool custom = false, was_paused = false, release_script = false, focused = true;
     std::uint16_t scripted = 0xffff;
     bool enabled = true, invert_y = false, test = false, neutral = false;
     std::uint64_t frame = 0;
@@ -245,6 +249,63 @@ public:
         return route.locked && std::any_of(players.begin(), players.end(),
                                            [](const auto& p){return p.menu;});
     }
+    bool feedback_enabled(Memory& m, unsigned port) const {
+        if (!focused || !route.locked || custom || paused() || !activeBindings.rumble ||
+            (!port && keyboard()) || !pads.devices[port]) return false;
+        const auto& p = players[port];
+        if (!p.pawn || m.read32(p.pawn + 36) != p.properties.pawn_class) return false;
+        // DCViewport::Exec checks VE[port] at +0x180 before VIBRATE (8c07a31e).
+        const auto view = m.read32(p.pawn + 0x458);
+        return in_ram(view) && m.read32(view + 48) == p.pawn &&
+               m.read16(view + 0x100) == port && m.read32(view + 0x180) != 0;
+    }
+
+    // NTSC-U UObject::ProcessInternal, after binding the script parameters.
+    // FFrame holds the function (+4), object (+8) and locals (+16). Read only
+    // the current call. In particular no addresses survive a change of map.
+    void feedback(Memory& m, Address actor, Address stack) {
+        using rumble::Event;
+        if (!route.locked || !activeBindings.rumble || !focused || custom ||
+            !pads.reserved || (pads.reserved == 1 && keyboard()) || !rumble::enabled() || !in_ram(actor) ||
+            (stack & 3) || stack < 0x8c000000u || stack > 0x8cffffecu ||
+            m.read32(stack + 8) != actor) return;
+        NameBuffer function_name;
+        const auto event = rumble::script_event(object_name(m, m.read32(stack + 4), function_name));
+        if (event == Event::None) return;
+        const bool area = event == Event::HurtRadius;
+        const bool damage = event == Event::PlayHit || event == Event::PlayDeathHit;
+        const auto args = m.read32(stack + 16);
+        if ((area || damage) && ((args & 3) || args < 0x8c000000u || args > utdc::ramEnd - 28)) return;
+        for (unsigned port = 0; port < players.size(); ++port) {
+            auto& p = players[port];
+            if (!feedback_enabled(m, port)) continue;
+            rumble::Effect effect;
+            if (area) {
+                // HurtRadius(damage, radius, type, momentum, hitLocation)
+                if (!p.properties.location || static_cast<int>(m.read32(p.pawn + 0x31c)) <= 0) continue;
+                const auto delta = [&](Address axis) {
+                    return dreamcomp::read_f32(m, p.pawn + p.properties.location + axis) -
+                           dreamcomp::read_f32(m, args + 16 + axis);
+                };
+                effect = rumble::blast(dreamcomp::read_f32(m, args), dreamcomp::read_f32(m, args + 4),
+                                       std::hypot(delta(0), delta(4), delta(8)));
+            } else if (damage) {
+                if (actor != p.pawn) continue;
+                effect = event == Event::PlayDeathHit ? rumble::death() : rumble::hit(dreamcomp::read_f32(m, args));
+            } else {
+                const auto weapon = m.read32(p.pawn + 0x2c4);
+                if (!in_ram(weapon)) continue;
+                NameBuffer class_name;
+                const auto type = object_name(m, m.read32(actor + 36), class_name);
+                // The second Enforcer is a separate weapon owned by the same pawn.
+                if (actor != weapon && !((type == "Enforcer" || type == "DoubleEnforcer") &&
+                    p.properties.owner && m.read32(actor + p.properties.owner) == p.pawn)) continue;
+                effect = rumble::recoil(type, event);
+            }
+            if (effect.kind != rumble::Kind::None)
+                p.motors.play(effect, activeBindings.rumble, SDL_GetTicks());
+        }
+    }
     // A weapon key is a command rather than a held channel. Request it once
     // per press, and never from a menu, a text entry or the bindings page.
     void press(int code, bool down) {
@@ -259,6 +320,7 @@ public:
     void flush() {
         pc = {};
         for (auto& p : players) {
+            p.motors.stop();
             p.sticks = {};
             p.center = {};
             p.center_held = false;
@@ -350,12 +412,15 @@ public:
         // Pausing can suspend UInput entirely: sample the verified pawn's
         // bShowMenu flag while the corresponding player is still present.
         if (route.locked) {
+            const auto now = SDL_GetTicks();
             for (auto& p : players) {
+                p.motors.tick(now);
                 if (!p.pawn || !p.properties.show_menu) continue;
                 if (m.read32(p.pawn + 36) != p.properties.pawn_class) {
                     if (&p == &players[0]) pc.motion = {};
                     p.menu = false;
                     p.pawn = 0;
+                    p.motors.stop();
                     continue;
                 }
                 p.menu = (m.read32(p.pawn + p.properties.show_menu) & p.properties.menu_mask) != 0;
@@ -381,6 +446,7 @@ public:
     }
 
     void on_stop(dream::System& sys, const char*) override {
+        for (auto& p : players) p.motors.bind(0);
         capture_requested = false;
         update_mouse_capture();
         system = nullptr;
@@ -415,6 +481,7 @@ public:
         if (player.pawn != pawn) {
             if (!port) pc.weapon = 0;
             player.center = {};
+            player.motors.stop();
         }
         const auto type = m.read32(pawn + 36);
         if (type != p.pawn_class)
@@ -548,9 +615,10 @@ unsigned ports(unsigned connected) {
     return match_locked() ? std::max(connected, controls.pads.reserved) : connected;
 }
 
-unsigned rumble_port(unsigned port) {
-    if (!port && controls.keyboard()) return 4;
-    return controls.pads.output(port);
+void native_rumble(unsigned port, float power, unsigned ms) {
+    if (port < controls.players.size() && controls.system &&
+        controls.feedback_enabled(controls.system->memory, port))
+        controls.players[port].motors.native(power, ms, activeBindings.rumble, SDL_GetTicks());
 }
 
 void custom_page(bool open) {
@@ -607,9 +675,12 @@ void note_event(const void* raw) {
     const auto& e = *static_cast<const SDL_Event*>(raw);
     auto& pc = controls.pc;
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        controls.focused = false;
+        rumble::stop_preview();
         controls.flush();
         return;
     }
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) controls.focused = true;
     if (!allow_event(raw)) return;
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
         (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
@@ -658,6 +729,7 @@ void update_mouse_capture() {
 }
 
 bool poll(dream::render::vk::Window& window) {
+    rumble::set_limit(window.rumble_scale);
     auto& players = controls.players;
     for (auto& player : players) {
         player.sticks = {};
@@ -683,6 +755,7 @@ bool poll(dream::render::vk::Window& window) {
         const auto id = controls.pads.devices[port];
         auto& player = players[port];
         if (previous[port] != id) {
+            player.motors.bind(id);
             player.shortcut = {};
             player.navigation = {};
             player.wait_neutral = match_locked();
@@ -865,5 +938,10 @@ void sample(const dream::render::vk::Window& window,
 
 DC_HOOK_ENTRY(dual_stick) {
     utdc::controls::controls.apply(c, m);
+    return false;
+}
+
+DC_HOOK_ENTRY(script_feedback) {
+    utdc::controls::controls.feedback(m, c.r[4], c.r[5]);
     return false;
 }

@@ -18,9 +18,10 @@ def main():
     parser.add_argument("game", type=Path)
     args = parser.parse_args()
     # Start, Options, Keyboard & Mouse, cancel, Video & Game, VSync, seven bots,
-    # unlock, apply, Controller, Player 1, Button Bindings, save profile.
+    # unlock, apply, Controller, Player 1, Button Bindings, 70% vibration, test, save.
     keys = ("start down down down a down down a down b down a down down down down "
-            "right down left down right start up up a a a down start").split()
+            "right down left down right start up up a a a up up up up up "
+            "left left left down a start").split()
     timeline = ",".join(f"{key}@{550+90*i}" for i, key in enumerate(keys))
     with tempfile.TemporaryDirectory(prefix="utdc-options-") as temp:
         root = Path(temp)
@@ -29,7 +30,7 @@ def main():
         cmd = [args.program.absolute(), "--game", args.game.absolute(), "--menu", "--rtc-seed", "1",
                "--windowed", "--no-audio", "--rumble", "0", "--resolution", "720", "--60fps",
                "--unthrottled", "--present-mode", "immediate", "--press", timeline,
-               "--max-frames", "3180"]
+               "--max-frames", str(600 + 90 * len(keys))]
         result = subprocess.run(cmd, cwd=root, env={**os.environ, "RECOMPLAUNCHER_DATA": temp},
                                 timeout=240, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = result.stdout.decode(errors="replace")
@@ -45,11 +46,11 @@ def main():
                 values.get("bots") == 7 and values.get("unlock"),
                 f"incorrect settings {values}")
         profile = (root / "user/controls-v2.txt").read_text().splitlines()
-        require(len(profile) == 6 and len(profile[1].split()) == 13 and len(profile[2].split()) == 9 and
+        require(len(profile) == 7 and len(profile[1].split()) == 13 and len(profile[2].split()) == 9 and
                 profile[3].strip() == "weapons 30 31 32 33 34 35 36 37 38 39" and
-                profile[4].strip() == "center 77 8" and profile[5] == "slope 0",
-                "profile missing keyboard, controller, weapon or view settings")
-        print("Options OK: cancel, save, VSync, seven bots, unlock, native controls and profiles")
+                profile[4].strip() == "center 77 8" and profile[5:] == ["slope 0", "rumble 70"],
+                "profile missing keyboard, controller, weapon, view or vibration settings")
+        print("Options OK: cancel, save, VSync, seven bots, unlock, native controls and vibration")
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ struct Bindings {
     int deadzone = 20; // radial percentage
     int mouse_sensitivity = 100;  // percent, 10..300
     int stick_sensitivity = 100;  // percent, 10..300
+    int rumble = 100;  // shared controller strength, 0..100
 
     Bindings();
 };

@@ -64,10 +64,9 @@ inline Stick mouse_axes(float x, float y, int sensitivity, bool invert) {
 // preserve occupied ports first, then assign new IDs to any empty slots.
 struct PadPorts {
     using List = std::array<std::uint32_t, 4>;
-    List devices{}, connected{};
+    List devices{};
     unsigned reserved = 0;
     void sync(const List& ids, bool locked) {
-        connected = ids;
         if (!locked) {
             devices = {};
             reserved = 0;
@@ -81,11 +80,6 @@ struct PadPorts {
             *slot = id;
             reserved = std::max(reserved, static_cast<unsigned>(slot - devices.begin()) + 1);
         }
-    }
-    unsigned output(unsigned port) const {
-        if (port >= devices.size() || !devices[port]) return 4;
-        auto it = std::find(connected.begin(), connected.end(), devices[port]);
-        return static_cast<unsigned>(it - connected.begin());
     }
 };
 
@@ -150,7 +144,7 @@ struct Wheel {
 };
 
 unsigned ports(unsigned connected);
-unsigned rumble_port(unsigned port);
+void native_rumble(unsigned port, float power, unsigned ms);
 std::uint16_t scripted_buttons(std::uint16_t buttons);
 void update_mouse_capture();
 

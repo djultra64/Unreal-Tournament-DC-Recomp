@@ -12,11 +12,15 @@ struct Editor {
     Page page = Page::None;
     int row = 0, first = 0;
     bool capture = false;
+    const char* test_hint = nullptr;
+    std::uint64_t test_until = 0;
     controls::Device device() const {
         return page == Page::Pad ? controls::Device::Gamepad : controls::Device::Keyboard;
     }
     int actions() const { return page == Page::Video ? 0 : controls::action_count(device()); }
-    int rows() const { return page == Page::Video ? 8 : actions() + (page == Page::Pad ? 6 : 4); }
+    int rows() const { return page == Page::Video ? 8 : actions() + (page == Page::Pad ? 8 : 4); }
+    bool strength_row(int i) const { return page == Page::Pad && i == actions()+5; }
+    bool test_row(int i) const { return page == Page::Pad && i == actions()+6; }
     static constexpr int visible = 10;
     void reveal() {
         if (row < rows())

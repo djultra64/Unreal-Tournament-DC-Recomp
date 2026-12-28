@@ -4,6 +4,7 @@
 // UTDC_AIM_SETUP, using --quick --max-frames 2040. Both runs use --60fps
 // --rtc-seed 1 --bots default --no-audio --rumble 0 and no physical gamepads.
 #include "controls.h"
+#include "player_view.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/system.h"
 #include <SDL3/SDL.h>
@@ -24,6 +25,7 @@ class AutoAimTest final : public dream::host::Extension {
     SDL_Gamepad* pad{};
     const bool setup = std::getenv("UTDC_AIM_SETUP");
     bool mouse = false, off = false, complete = false;
+    unsigned view = 0;
 
 public:
     const char* name() const override { return "UT Auto Aim test"; }
@@ -101,12 +103,11 @@ public:
         if (complete || f < 1985 || f > 2007) return;
         check(match_locked() && method() == (mouse ? Device::Keyboard : Device::Gamepad), "input route");
 
-        // The quick boot with this seed has a stable local DCViewport.
         // Inspect ViewRotation and the first nonzero Weapon.AdjustedAim.
         auto& mem = sys.memory;
-        constexpr unsigned view = 0x8ca695e0;
-        const auto valid = [](unsigned a) { return a >= 0x8c000000 && a < 0x8cfff000 && a % 4 == 0; };
-        const auto pawn = mem.read32(view + 48);
+        if (!view) view = find_viewport(mem);
+        const auto valid = [](unsigned a) { return a >= 0x8c000000 && a < utdc::ramEnd && a % 4 == 0; };
+        const auto pawn = view ? mem.read32(view + 48) : 0;
         check(valid(pawn) && mem.read32(pawn + 0x458) == view, "quick-boot viewport changed");
         check(mem.read8(view + 0x102) == !off, "saved menu setting");
         const auto weapon = mem.read32(pawn + 0x2c4);

@@ -1,8 +1,8 @@
 """Compare Babylon screenshots from two --60fps runs with --rtc-seed 1.
 
 Use the quick-start sequence and --screenshot-at 1850 on the reference run
-(--uhd --4-3). Use --uhd --wide --benchmark --screenshot-at 1850,2380 on
-the second run. The optional third image checks the damage tint at 2380.
+(--uhd --4-3). Use --uhd --wide --benchmark --screenshot-at 1850,2430 on
+the second run. The optional third image checks the damage tint at 2430.
 """
 
 import argparse

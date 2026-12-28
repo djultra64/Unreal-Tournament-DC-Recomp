@@ -159,6 +159,8 @@ std::pair<Text,std::string> option(const Editor& e,int i) {
     if (i==e.actions()) return {pad?"Stick Sensitivity":"Mouse Sensitivity",
         std::to_string(pad?e.bindings.stick_sensitivity:e.bindings.mouse_sensitivity)+"%"};
     if (i==e.rows()-1) return {"Reset Defaults",""};
+    if (e.strength_row(i)) return {"Vibration Strength",std::to_string(e.bindings.rumble)+"%"};
+    if (e.test_row(i)) return {"Test Vibration",""};
     if (!pad && i==e.actions()+2) return {"Slope Look",e.bindings.slope_look?"On":"Off"};
     if (!pad) return {"Invert Mouse",e.bindings.mouse_y < 0?"On":"Off"};
     if (i==e.actions()+3) return {"Dead Zone", std::to_string(e.bindings.deadzone)+"%"};
@@ -181,6 +183,10 @@ Text hint(const Editor& e) {
     }
     if (e.page==Page::Pad && e.row==e.actions()+4 && controls::match_locked())
         return "Change the layout from Main Menu";
+    if (e.strength_row(e.row)) return e.bindings.rumble ?
+        "Also enable Vibration in Miscellaneous" : "Vibration is off for all controllers";
+    if (e.test_row(e.row)) return e.test_hint && SDL_GetTicks()<e.test_until ?
+        e.test_hint : "Try this strength before saving";
     if (e.row<e.actions() && !e.can_capture()) return "Rebind this device from Main Menu";
     if (e.page==Page::Pad && !e.settings.dual && e.row<e.actions())
         return "Select Dual Stick below to use these bindings";
@@ -292,7 +298,7 @@ void Editor::draw(Frame& frame, Screen shown) const {
             } else if (padPage) {
                 controller_art(frame);
                 label(frame,"Button Bindings",211,310,18,padFocus?amber:white,.5f,204);
-                if (padFocus) label(frame,"Change buttons and stick layout",12,430,17,white,0,400);
+                if (padFocus) label(frame,"Change buttons, sticks and vibration",12,430,17,white,0,400);
             } else {
                 label(frame,"Keyboard & Mouse",320,240,25,shown.selected==keyboardId?amber:white,.5f,490,Font::Body);
                 label(frame,"Video & Game",320,275,25,shown.selected==videoId?amber:white,.5f,490,Font::Body);

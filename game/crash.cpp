@@ -123,6 +123,13 @@ void log_progress(std::uint64_t frame, std::uint64_t cycles, std::uint64_t rende
     std::fflush(log);
 }
 
+void log_memory(std::uint32_t bytes, bool recovered) {
+    static unsigned lines = 0;
+    if (!log || ++lines > 32) return;
+    std::fprintf(log, "memory: %s for %u bytes\n", recovered ? "reclaimed scratch blocks" : "no room", bytes);
+    std::fflush(log);
+}
+
 void log_crash(const char* reason) {
     if (!log) return;
     // A path can hold the name of an account.

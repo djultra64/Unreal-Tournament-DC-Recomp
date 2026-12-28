@@ -5,6 +5,7 @@
 // Walks over the stairs beside the first spawn point in Babylon. The mouse
 // modes then repeat a flat walk after a respawn and after travel to Deck16.
 #include "controls.h"
+#include "player_view.h"
 #include "settings.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/system.h"
@@ -25,7 +26,7 @@ class SlopeLookTest final : public dream::host::Extension {
     SDL_JoystickID id{};
     SDL_Gamepad* pad{};
     bool levelled = false, complete = false;
-    Address client = 0, view = 0, pawn = 0;
+    Address first = 0, client = 0, view = 0, pawn = 0;
     int moving = 0;
     unsigned step = 0, waited = 0, round = 0, level = 0, walk = 0;
     int pitch = 0, yaw = 0, health = 0, aimed = 0, lowest = 0, highest = 0;
@@ -36,7 +37,7 @@ class SlopeLookTest final : public dream::host::Extension {
                      "xyz %.0f,%.0f,%.0f)\n", reason, step, round, waited, pitch, yaw, at(0), at(4), at(8));
         std::exit(2);
     }
-    static bool valid(Address a) { return a >= 0x8c000000 && a < 0x8cfff000 && a % 4 == 0; }
+    static bool valid(Address a) { return a >= 0x8c000000 && a < utdc::ramEnd && a % 4 == 0; }
     float at(Address axis) { return valid(pawn) ? dreamcomp::read_f32(*m, pawn + 0xd0 + axis) : 0; }
     int angle(Address a) { return static_cast<std::int16_t>(m->read16(pawn + a)); }
     void send(SDL_Event ev) { check(SDL_PushEvent(&ev), "SDL event queue"); }
@@ -154,7 +155,10 @@ public:
             SDL_UpdateJoysticks();
         }
         if (complete || !match_locked() || frame < 1900) return;
-        if (!client) client = m->read32(0x8ca695e0 + 24);  // quick-boot viewport
+        if (!client) {
+            first = find_viewport(*m);
+            client = first ? m->read32(first + 24) : 0;
+        }
         check(valid(client) && method() == (pad ? Device::Gamepad : Device::Keyboard), "input route");
         // Every map gets a new viewport and pawn. Follow UClient::Viewports.
         const auto list = m->read32(client + 44);
@@ -249,7 +253,7 @@ public:
             break;
         case 8:  // The new map has its own viewport and pawn.
             if (!now) console("open dm-deck16-dc?numbots=0");
-            if (view == 0x8ca695e0) break;
+            if (view == first) break;
             round = 2;
             next(0);
             break;

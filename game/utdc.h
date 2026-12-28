@@ -20,6 +20,8 @@ void watch_crashes(const char* path, const dream::sh4::Ctx& c, dream::Memory& m)
 void log_crash(const char* reason);
 // Called on every vblank, writes every five seconds of device time.
 void log_progress(std::uint64_t frame, std::uint64_t cycles, std::uint64_t renders);
+// The game's heap was full for a request of this size.
+void log_memory(std::uint32_t bytes, bool recovered);
 inline unsigned renderHeight = 0;
 inline bool fast = false;
 inline bool unlocked = false;

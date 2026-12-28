@@ -2,7 +2,7 @@
 
 ![Unreal Tournament DC Recomp gameplay](https://raw.githubusercontent.com/djultra64/Unreal-Tournament-DC-Recomp/05e584169e2efe65de52282f5a6ee23ee4ed045f/docs/screenshot.png)
 
-**v0.6.2** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
+**v0.6.3** · Windows and Linux · x86-64 · By [DJ Ultra64](https://github.com/djultra64)
 
 Play the Dreamcast edition of Unreal Tournament on PC with a wider field of view, modern controls and local split-screen. The port uses [dreamcomp](https://github.com/danielgomesvieira2000/dreamcomp) to recompile the Dreamcast executable and Vulkan to draw each frame. Change settings from the game's own **Options** menu.
 
@@ -10,7 +10,7 @@ This project was created with AI assistance. If that's not your cup of tea, feel
 
 <a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-[Download](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.6.2) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#coverage-and-known-limits) · [Build](#build-from-source)
+[Download](https://github.com/djultra64/Unreal-Tournament-DC-Recomp/releases/tag/v0.6.3) · [First match](#first-match) · [Controls](#controls) · [Settings](#settings) · [Saves](#saves-and-settings) · [Known limits](#coverage-and-known-limits) · [Build](#build-from-source)
 
 > **Bring your own disc.** You need a dump of the US Dreamcast release **T15125N, NTSC-U, V1.000**. Use a CHD or a GDI with all of its track files. Keep it accessible while playing. The port verifies the executable on the disc and streams the maps, textures and music from it.
 
@@ -24,7 +24,7 @@ Use a 64-bit PC with a Vulkan 1.1 graphics driver. Pick **one** package for your
 | Linux with glibc 2.38 or later | `Linux-x64.tar.gz` | Extract the archive and run `./AppRun` from its directory. |
 | Linux with glibc 2.38 or later | `Linux-x64.AppImage` | Grant execute permission and run the AppImage. If mounting fails, use the tar archive. |
 
-The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.6.2-`. The GitHub source archives are for building the port.
+The table shows filename endings. Choose the file starting with `Unreal-Tournament-DC-Recomp-v0.6.3-`. The GitHub source archives are for building the port.
 
 **Standalone.** Open the game, select your disc image and leave the drive mounted. You can also pass the path with `--game`. To update, close the game, back up your data and extract the new build into a fresh folder.
 
@@ -70,6 +70,17 @@ Use the D-pad, left stick, arrow keys or WASD to navigate. A or Enter accepts, B
 - **Options → Controller → Player 1 → Auto Aim** applies to that player. With **Off**, aim follows the camera before weapon spread. **On** retains the original assistance. Confirm and enter Practice to let the game write the setting to the VMU. Mouse aim is manual. Target lock remains a separate action.
 - **Alt+Enter** toggles fullscreen. **F10** shows the frame rate. **F12** captures a frame. Hold **Back + Start** for 1.2 seconds to quit.
 
+### Controller vibration
+
+Each weapon has its own recoil. Hits scale with damage, nearby blasts fade with distance and death triggers a strong pulse followed by a low rumble. In split-screen, each controller follows its own player.
+
+1. In **Options → Miscellaneous → Player 1 → Vibration**, choose **On** for gameplay. Each player has a separate switch. Confirm and enter Practice to save it to the VMU.
+2. Open **Options → Controller → Player 1 → Button Bindings** and scroll down to **Vibration Strength**. Left and right change the shared intensity in 10% steps. The default is 100%. At 0% all controllers are silent.
+3. Select **Test Vibration** and press A on the controller you want to try. Enter or a mouse click tests the first connected controller. The test uses the draft strength even if the player's in-game switch is off.
+4. Press Start or choose **Accept** to save. B or **Cancel** discards the change.
+
+The launch option `--rumble N` scales both gameplay and the test pulse by N percent. Use `--rumble 0` to silence both without changing the saved settings.
+
 ## Settings
 
 Open **Options → Video & Game** from the main menu or pause. Use left and right to change a value. **Accept** or Start saves changes on the new pages. **Cancel** discards them. RecompLauncher exposes the same ten settings in its game entry.
@@ -103,7 +114,7 @@ RecompLauncher supplies `RECOMPLAUNCHER_DATA`. Standalone installations use `%AP
 | --- | --- |
 | `utdc.toml` | Shared port and launcher settings |
 | `user/player1.vmu` | Dreamcast memory card |
-| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity, dead zone and Slope Look for the mouse. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key. If you leave an older action unassigned, v0.5 uses a free default for it. Saving in v0.5 drops the new rows |
+| `user/controls-v2.txt` | PC bindings, stick selection, sensitivity, dead zone, vibration strength and Slope Look for the mouse. Files from v0.5 load unchanged. A new row stays unassigned if you already use its default key. If you leave an older action unassigned, v0.5 uses a free default for it. Saving in v0.5 drops the new rows |
 | `user/bindings.txt` | Legacy control profile, if present |
 | `logs/` | Latest report and three earlier runs, with a progress line every five seconds |
 | `captures/` | PPM screenshots and diagnostic captures |
@@ -124,11 +135,12 @@ Run these examples in the extracted Linux directory. On Windows, use `.\UnrealDC
 - **Disc check fails.** Run `--verify` first. A matching disc prints `T15125N OK` without opening a window. Exit code 3 indicates a revision mismatch. For code 2 check the path, permissions, settings and Vulkan driver.
 - **Quick start stops in a menu.** It automates the original Practice menu. An existing profile may change the sequence. Launch with `--menu` and choose Practice manually.
 - **Settings prevent startup.** Close the game and rename `utdc.toml` to keep a backup. Leave the VMU in place. Try `--windowed --resolution 720 --frame-rate 60 --vsync`.
-- **A match freezes or crashes.** Save `logs/latest.log` before you start the game again. The next start moves it to `logs/previous-1.log`. Copy its first line, the last three `running:` lines and, after a crash, the `crash:`, `guest:` and `map:` lines into your report. They hold the version, the map, the position in the game code and the frame rate setting. Player names, network addresses and paths are left out. Say whether you played Tournament or Practice, for how long and with how many bots. Keep any `.dmp` files private.
+- **A match freezes or crashes.** Save `logs/latest.log` before you start the game again. The next start moves it to `logs/previous-1.log`. Copy its first line, the last three `running:` lines and, after a crash, the `crash:`, `guest:` and `map:` lines into your report. Add any `memory:` lines. They hold the version, the map, the position in the game code and the frame rate setting. Player names, network addresses and paths are left out. Say whether you played Tournament or Practice, for how long and with how many bots. Keep any `.dmp` files private.
 - **A map flickers or input stops.** Include the build, OS, GPU, driver, map, mode, local players, bot count, controls, video settings and steps to reproduce. Review `logs/latest.log` for private paths before sharing it. Keep disc files, memory dumps and saves private.
 
 ## Coverage and known limits
 
+- The port gives the game the 64 MB that the SH-4 sets aside for main memory. The console had 16 MB, and the original could run out in a long match with many explosions. It then overwrote its own data and crashed.
 - This build targets the US Dreamcast disc. Other regions, the original PC game's files and online services are outside the tested scope of this release.
 - Two-player local play requires two controllers. Keyboard plus a single controller cannot fill both ports. Three- and four-player layouts still need validation.
 - Tests cover virtual SDL devices, long pauses, returning from Deathmatch, menu transitions and separate 4:3 and 16:9 views. Slope Look was tested on Babylon and Deck16, Center View on Babylon. The graphics work included passes through all 14 Capture the Flag maps, with extra checks near the bases on Face and Face2. Routes, effects and driver combinations remain open to further testing.
@@ -161,8 +173,8 @@ python3 tools/prepare_game.py "$disc"
 build=.local/build-linux
 cmake -G Ninja -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build "$build" --target utdc_boot utdc_controls_test utdc_viewport_test \
-  utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test \
-  utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
+  utdc_timing_test utdc_selector_test utdc_rumble_test utdc_cdda_test utdc_practice_test \
+  utdc_typography_test utdc_bindings_test utdc_memory_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir "$build" --output-on-failure
 "$build/utdc_boot" --game "$disc" --verify
 ```
@@ -179,7 +191,7 @@ $disc = 'D:\Games\UT.chd'
 $build = '.local\build-windows'
 python tools/prepare_game.py $disc
 cmake -G Ninja -S . -B $build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$ucrt\python.exe"
-cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_interpreter_test utdc_crash_test -j 8
+cmake --build $build --target utdc_boot utdc_controls_test utdc_viewport_test utdc_timing_test utdc_selector_test utdc_rumble_test utdc_cdda_test utdc_practice_test utdc_typography_test utdc_bindings_test utdc_memory_test utdc_interpreter_test utdc_crash_test -j 8
 ctest --test-dir $build --output-on-failure
 & "$build\utdc_boot.exe" --game $disc --verify
 ```
@@ -204,7 +216,7 @@ The packager writes archives and SHA-256 files under `dist/` or the path passed 
 
 ## Testing
 
-The eleven CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, the interpreter fallback, crash logs, typography, bindings and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
+The thirteen CTest suites cover controls, viewport math, timing, the translation report, CD audio, Practice setup, the game's memory, the interpreter fallback, crash logs, typography, bindings, vibration and option selection. To exercise a packaged build, extract it into a clean directory. Install the Python `jsonschema` module for schema validation and save the [launcher schema](https://recomplauncher.com/schema/recomplauncher.json) locally. Use isolated data folders for integration tests.
 
 ```bash
 install_dir="/path/to/extracted/package"
@@ -242,7 +254,7 @@ run_utdc_case() {
     --dual-stick --normal-y --no-audio --rumble 0 "$@" > "$base/$name.log" 2>&1
 }
 run_utdc_case narrow --resolution 2160 --4-3 --60fps --screenshot-at 1850 --max-frames 1900
-run_utdc_case wide --resolution 2160 --60fps --benchmark --screenshot-at 1850,2380 --max-frames 2420
+run_utdc_case wide --resolution 2160 --60fps --benchmark --screenshot-at 1850,2430 --max-frames 2460
 python3 tools/test_viewport.py "$base/narrow/captures/screenshot-000.ppm" \
   "$base/wide/captures/screenshot-000.ppm" "$base/wide/captures/screenshot-001.ppm"
 run_utdc_case fixed --resolution 720 --60fps --test-sticks --benchmark --max-frames 2650
@@ -260,13 +272,20 @@ PYTHONPATH="$PWD/.local/dreamcomp/engine/tools/dcdisc" python3 tools/test_music.
 The optional SDL fixtures attach virtual devices. Disconnect physical controllers first and keep each fixture in a separate build directory. The following commands illustrate the end-of-match, Auto Aim, weapon key, Slope Look and soak tests. Auto Aim needs a fresh profile for each pair of runs. The weapon key test ends with `Weapon keys: passed` and the Slope Look test with `Slope Look: off passed at 60`. The soak fixture plays match after match on the maps you name with a random pad.
 
 ```bash
-for probe in devices auto_aim end_match two_players weapon_keys slope_look soak; do
+for probe in devices auto_aim end_match two_players weapon_keys slope_look rumble_game soak; do
   cmake -G Ninja -S . -B ".local/$probe" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PROJECT_UnrealDC_INCLUDE="$PWD/tests/$probe.cmake"
   cmake --build ".local/$probe" --target utdc_boot -j 8
 done
 common=(--game "$disc" --rtc-seed 1 --60fps --resolution 720 --windowed
         --unthrottled --present-mode immediate --no-audio --rumble 0)
+rumble=(--game "$disc" --rtc-seed 1 --60fps --resolution 720 --windowed
+        --unthrottled --present-mode immediate --no-audio --quick --bots 0 --max-frames 2550)
+RECOMPLAUNCHER_DATA="$base/recoil" .local/rumble_game/utdc_boot "${rumble[@]}"
+UTDC_EXPECT_MUTE=1 RECOMPLAUNCHER_DATA="$base/muted" .local/rumble_game/utdc_boot "${rumble[@]}" --rumble 0
+UTDC_TEST_COMBAT=1 RECOMPLAUNCHER_DATA="$base/combat" .local/rumble_game/utdc_boot \
+  --game "$disc" --rtc-seed 1 --60fps --resolution 720 --windowed --unthrottled \
+  --present-mode immediate --no-audio --quick --bots 7 --benchmark --max-frames 5400
 for mode in off on mouse; do
   UTDC_AIM_TEST="$mode" RECOMPLAUNCHER_DATA="$base/$mode" UTDC_AIM_SETUP=1 \
     .local/auto_aim/utdc_boot "${common[@]}" --menu --max-frames 3450

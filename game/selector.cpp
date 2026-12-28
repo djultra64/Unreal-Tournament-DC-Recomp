@@ -1,4 +1,5 @@
 #include "options.h"
+#include "rumble.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/maple/maple.h"
 #include <SDL3/SDL.h>
@@ -37,6 +38,7 @@ class Options final : public dream::host::Extension {
         e.first = e.row = 0;
         wheel = 0;
         e.capture = false;
+        e.test_hint = nullptr;
         neutral = true;
         int count = 0;
         auto* ids = SDL_GetGamepads(&count);
@@ -74,6 +76,11 @@ class Options final : public dream::host::Extension {
             if (e.row == e.actions()+2) s.invert = !s.invert;
             if (e.row == e.actions()+3) b.deadzone = std::clamp(b.deadzone + dir, 0, 50);
             if (e.row == e.actions()+4 && !controls::match_locked()) s.dual = !s.dual;
+            if (e.strength_row(e.row)) {
+                rumble::stop_preview();
+                e.test_hint = nullptr;
+                b.rumble = std::clamp(b.rumble + dir * 10, 0, 100);
+            }
         } else if (e.page == Page::Keys && e.row == e.actions()+1) {
             b.mouse_y = -b.mouse_y;
         } else if (e.page == Page::Keys && e.row == e.actions()+2) {
@@ -81,7 +88,7 @@ class Options final : public dream::host::Extension {
         }
     }
 
-    void key(Key k) {
+    void key(Key k, rumble::PadId source = 0) {
         if (pending != SettingsAction::None || e.page == Page::None) return;
         if (e.page == Page::Quit) {
             if (k == Key::Select || k == Key::Cancel) {
@@ -113,10 +120,17 @@ class Options final : public dream::host::Extension {
             e.row = e.row == rows ? rows+1 : rows;
         } else if (e.row < e.actions()) {
             if (k == Key::Select && e.can_capture()) e.capture = true;
+        } else if (e.test_row(e.row)) {
+            if (k == Key::Select) {
+                e.test_hint = rumble::preview(source, e.bindings.rumble);
+                e.test_until = SDL_GetTicks() + 2500;
+            }
         } else if (e.page != Page::Video && e.row == rows-1) {
             if (k == Key::Select) {
                 controls::reset_bindings(e.bindings,e.device());
                 if (e.page == Page::Pad) {
+                    rumble::stop_preview();
+                    e.test_hint = nullptr;
                     e.settings.invert = false;
                     if (!controls::match_locked()) e.settings.dual = true;
                 }
@@ -147,7 +161,7 @@ class Options final : public dream::host::Extension {
             const int index = int(y - float(e.top())) / e.step();
             if (index >= Editor::visible || e.first+index >= e.rows()) return;
             e.row = e.first+index;
-            if (press) key(x < 345 && e.row >= e.actions() &&
+            if (press) key(x < 345 && e.row >= e.actions() && !e.test_row(e.row) &&
                            (e.page==Page::Video || e.row < e.rows()-1) ?
                            Key::Left : Key::Select);
         }
@@ -157,13 +171,17 @@ public:
     Editor e;
     dream::Memory* memory = nullptr;
     void on_start(dream::System& sys) override { memory = &sys.memory; }
-    void on_stop(dream::System&, const char*) override { memory = nullptr; }
+    void on_stop(dream::System&, const char*) override {
+        rumble::stop_preview();
+        memory = nullptr;
+    }
     const char* name() const override { return "UT Options"; }
     bool wants_overlay() override { return true; } // delivery of SDL input only
 
     void on_vblank(dream::System& sys) override {
         const auto now = current(sys.memory);
         if (now.page != e.screen.page && e.page != Page::None) {
+            rumble::stop_preview();
             e.page = Page::None;
             e.capture = false;
             pending = SettingsAction::None;
@@ -179,6 +197,7 @@ public:
     SettingsAction poll(Settings& proposed) {
         const auto action = std::exchange(pending, SettingsAction::None);
         if (action == SettingsAction::None) return action;
+        rumble::stop_preview();
         if (action == SettingsAction::Apply) {
             proposed = e.settings;
             if (e.page == Page::Pad || e.page == Page::Keys) {
@@ -242,7 +261,7 @@ public:
             }
         } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             switch (ev.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_SOUTH: key(Key::Select); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: key(Key::Select, ev.gbutton.which); break;
                 case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: key(Key::Cancel); break;
                 case SDL_GAMEPAD_BUTTON_START: key(Key::Apply); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: key(Key::Up); break;

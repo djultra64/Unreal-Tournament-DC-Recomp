@@ -117,6 +117,30 @@ void migration() {
           "damaged profile rows accepted");
 }
 
+void vibration() {
+    Bindings b;
+    b.rumble = 0;
+    std::istringstream old(old_profile);
+    check(read_profile(old, b) && b.rumble == 100, "existing profiles start with vibration enabled");
+    for (const auto* bad : {"rumble -1\n", "rumble 101\n", "rumble 7x\n", "rumble 20\nrumble 50\n"}) {
+        std::istringstream invalid(std::string(old_profile) + bad);
+        check(!read_profile(invalid, b), "invalid rumble strength accepted");
+    }
+    for (int value : {0, 30, 100}) {
+        std::istringstream from(std::string(old_profile) + "rumble " + std::to_string(value) + "\n");
+        check(read_profile(from, b) && b.rumble == value, "valid rumble strength rejected");
+        reset_bindings(b, Device::Keyboard);
+        std::ostringstream out;
+        write_profile(out, b);
+        std::istringstream saved(out.str());
+        Bindings copy;
+        check(read_profile(saved, copy) && copy.rumble == value,
+              "keyboard reset or profile save lost rumble strength");
+        reset_bindings(b, Device::Gamepad);
+        check(b.rumble == 100, "controller reset must restore rumble");
+    }
+}
+
 void view() {
     using enum Device;
     Bindings b;
@@ -157,6 +181,7 @@ void view() {
 
 int main() {
     using enum Device;
+    vibration();
     view();
     weapons();
     migration();

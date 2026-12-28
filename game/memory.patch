@@ -1,0 +1,63 @@
+--- a/include/dream/runtime/mem/dc_memory.h
++++ b/include/dream/runtime/mem/dc_memory.h
+@@ -92,7 +92,7 @@
+ 
+ class DcMemory final : public ::dream::Memory {
+ public:
+-    static constexpr std::uint32_t kRamSize = 16u << 20;
++    static constexpr std::uint32_t kRamSize = kMainRam;
+     static constexpr std::uint32_t kVramSize = 8u << 20;
+     static constexpr std::uint32_t kAramSize = 2u << 20;
+     static constexpr std::uint32_t kBiosSize = 2u << 20;
+--- a/include/dream/runtime/memory.h
++++ b/include/dream/runtime/memory.h
+@@ -17,6 +17,9 @@
+ public:
+     virtual ~Memory() = default;
+ 
++    // The port fills the whole of area 3. The console has 16 MB there, repeated four times.
++    static constexpr std::uint32_t kMainRam = 64u << 20;
++
+     // RAM fast path (dreamcomp; engine docs/cpu-performance-study.md section 3). Emitted code
+     // calls these inline accessors; main RAM (area 3, every P0-P3 alias and the three mirrors) is
+     // a mask and an index, and everything else -- MMIO, VRAM views, store queues, P4, faults --
+@@ -39,7 +42,7 @@
+ 
+     std::uint8_t read8(std::uint32_t a) {
+         if (fast_ram && is_ram(a))
+-            return fast_ram[a & 0x00FFFFFFu];
++            return fast_ram[a & (kMainRam - 1)];
+         return read8_slow(a);
+     }
+     std::uint16_t read16(std::uint32_t a) { return fast_load<std::uint16_t>(a, &Memory::read16_slow); }
+@@ -47,7 +50,7 @@
+     std::uint64_t read64(std::uint32_t a) { return fast_load<std::uint64_t>(a, &Memory::read64_slow); }
+     void write8(std::uint32_t a, std::uint8_t v) {
+         if (fast_stores && is_ram(a))
+-            fast_ram[a & 0x00FFFFFFu] = v;
++            fast_ram[a & (kMainRam - 1)] = v;
+         else
+             write8_slow(a, v);
+     }
+@@ -72,8 +75,8 @@
+     // slow path, which knows what the hardware does there.
+     template <typename T>
+     T fast_load(std::uint32_t a, T (Memory::*slow)(std::uint32_t)) {
+-        const std::uint32_t o = a & 0x00FFFFFFu;
+-        if (fast_ram && is_ram(a) && o <= 0x01000000u - sizeof(T)) {
++        const std::uint32_t o = a & (kMainRam - 1);
++        if (fast_ram && is_ram(a) && o <= kMainRam - sizeof(T)) {
+             T v;
+             std::memcpy(&v, fast_ram + o, sizeof(T));
+             return v;
+@@ -82,8 +85,8 @@
+     }
+     template <typename T>
+     void fast_store(std::uint32_t a, T v, void (Memory::*slow)(std::uint32_t, T)) {
+-        const std::uint32_t o = a & 0x00FFFFFFu;
+-        if (fast_stores && is_ram(a) && o <= 0x01000000u - sizeof(T)) {
++        const std::uint32_t o = a & (kMainRam - 1);
++        if (fast_stores && is_ram(a) && o <= kMainRam - sizeof(T)) {
+             std::memcpy(fast_ram + o, &v, sizeof(T));
+             return;
+         }

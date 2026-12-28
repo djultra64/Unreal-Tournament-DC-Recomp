@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "ram.h"
 #include "dream/runtime/system.h"
 
 namespace utdc::native {
@@ -24,7 +25,7 @@ enum class Page { None, Video, Pad, Keys, Quit };
 inline Page requested = Page::None;
 
 inline bool heap(Address a) {
-    return !(a & 3) && a >= 0x8c280000u && a <= 0x8cffff00u;
+    return !(a & 3) && a >= 0x8c280000u && a <= utdc::ramEnd - 256;
 }
 
 struct Screen {

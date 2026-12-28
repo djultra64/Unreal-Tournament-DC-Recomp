@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "ram.h"
 
 #include <array>
 #include <cstdint>
@@ -10,7 +11,7 @@ namespace {
 using Address = std::uint32_t;
 
 bool in_heap(Address p) {
-    return (p & 3) == 0 && p >= 0x8c280000u && p < 0x8cfff000u;
+    return (p & 3) == 0 && p >= 0x8c280000u && p < utdc::ramEnd;
 }
 
 // The NTSC-U practice menu owns three byte arrays. 0 = open, 1 = tournament

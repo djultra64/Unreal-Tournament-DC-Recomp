@@ -15,8 +15,11 @@ entry = 0x8C010000
 0x8C17BD00 = "practice_bots@entry"
 0x8C13F080 = "unlock_progress@entry"
 0x8C0CA960 = "dual_stick@entry"
+0x8C15BCE0 = "script_feedback@entry"
 0x8C13FDE0 = "projection_tangent@exit"
 0x8C1ACAE4 = "wait_for_buffer@entry"
+0x8C0163FC = "heap_init@exit"
+0x8C0164DE = "heap_alloc@exit"
 
 # Real entry points only. The first row is reached through pointers that
 # discovery does not find. In the second, a word of the unwind data matches an

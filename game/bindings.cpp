@@ -152,6 +152,7 @@ void reset_bindings(Bindings& bindings, Device device) {
         bindings.right_move = defaults.right_move;
         bindings.deadzone = defaults.deadzone;
         bindings.stick_sensitivity = defaults.stick_sensitivity;
+        bindings.rumble = defaults.rumble;
     } else {
         bindings.keys = defaults.keys;
         bindings.mouse_y = defaults.mouse_y;
@@ -193,7 +194,7 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
         !read(stream, Device::Keyboard, candidate.keys, Action::Forward, Action::Weapon1) ||
         !read(stream, Device::Gamepad, candidate.pad, Action::Primary, Action::Center))
         return false;
-    bool weapons = false, center = false, slope = false, gaps = false;
+    bool weapons = false, center = false, slope = false, gaps = false, rumble = false;
     for (std::string line; std::getline(stream, line);) {
         std::istringstream row(line);
         std::string name;
@@ -208,6 +209,10 @@ bool read_profile(std::istream& stream, Bindings& bindings) {
         } else if (name == "slope") {
             if (slope || !(row >> candidate.slope_look)) return false;
             slope = true;
+        } else if (name == "rumble") {
+            if (rumble || !(row >> candidate.rumble) ||
+                candidate.rumble < 0 || candidate.rumble > 100) return false;
+            rumble = true;
         } else if (name == "unbound") {
             unsigned keys, pad;
             constexpr auto center_bit = 1u << static_cast<int>(Action::Center);
@@ -268,5 +273,6 @@ void write_profile(std::ostream& stream, const Bindings& b) {
     write(b.keys, Action::Center, Action::Forward);
     write(b.pad, Action::Center, Action::Forward);
     stream << "\nslope " << b.slope_look << '\n';
+    stream << "rumble " << b.rumble << '\n';
 }
 } // namespace utdc::controls

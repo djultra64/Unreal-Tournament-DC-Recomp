@@ -39,13 +39,13 @@
          }
          maple.vblank();
      };
-@@ -2339,7 +2353,7 @@
+@@ -2339,7 +2353,5 @@
          if (rumble_percent != 100)
              std::printf("rumble: %d%%\n", rumble_percent);
-         rumble_fn = [&live](unsigned port, float strength, unsigned ms) {
+-        rumble_fn = [&live](unsigned port, float strength, unsigned ms) {
 -            live->window.rumble(port, strength, ms);
-+            live->window.rumble(utdc::controls::rumble_port(port), strength, ms);
-         };
+-        };
++        rumble_fn = utdc::controls::native_rumble;
          std::printf("Options: Video and Game, Controller, Keyboard and Mouse\n");
          auto previous_render = std::move(pvr.on_render);
 @@ -2437,7 +2451,7 @@

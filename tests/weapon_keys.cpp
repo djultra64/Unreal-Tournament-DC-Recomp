@@ -3,6 +3,7 @@
 // --frame-rate original, 60 or unlocked and --max-frames 14000. The run ends
 // with "Weapon keys: passed" once the guest has reacted to every step.
 #include "controls.h"
+#include "player_view.h"
 #include "settings.h"
 #include "dream/runtime/host_ext.h"
 #include "dream/runtime/system.h"
@@ -17,7 +18,7 @@ using Address = std::uint32_t;
 
 class WeaponKeysTest final : public dream::host::Extension {
     dream::Memory* m = nullptr;
-    Address pawn = 0;
+    Address view = 0, pawn = 0;
     unsigned step = 0, waited = 0;
     bool complete = false, loading_press = false;
     std::string active, pending, before;
@@ -28,7 +29,7 @@ class WeaponKeysTest final : public dream::host::Extension {
                      reason, step, active.c_str(), pending.c_str());
         std::exit(2);
     }
-    static bool valid(Address a) { return a >= 0x8c000000 && a < 0x8cfff000 && a % 4 == 0; }
+    static bool valid(Address a) { return a >= 0x8c000000 && a < utdc::ramEnd && a % 4 == 0; }
     std::string class_name(Address object) {
         if (!valid(object) || !valid(m->read32(object + 36))) return "None";
         const auto entry = m->read32(m->read32(0x8c272270) + 4 * m->read32(m->read32(object + 36) + 32));
@@ -105,9 +106,8 @@ public:
         }
         if (sys.spg.frames() < 1900) return;
         if (!step && !waited) restore();
-        // The quick boot has a stable local DCViewport.
-        constexpr Address view = 0x8ca695e0;
-        pawn = m->read32(view + 48);
+        if (!view) view = find_viewport(*m);
+        pawn = view ? m->read32(view + 48) : 0;
         check(valid(pawn) && m->read32(pawn + 0x458) == view, "quick-boot viewport changed");
         active = class_name(m->read32(pawn + 0x2c4));
         pending = class_name(m->read32(pawn + 0x2c8));
